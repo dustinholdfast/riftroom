@@ -180,8 +180,9 @@ function drawCards(s: GameState, userId: string, n: number): void {
 export function beginTurn(s: GameState): void {
   // Phase 1-3: Awaken, Beginning (hold scoring), Channel — then Draw, then Main.
   const me = s.players[s.activePlayer];
-  // Awaken: ready everything I control.
+  // Awaken: ready everything I control — units at battlefields AND at my base.
   me.runesBoard.forEach((r) => { r.exhausted = false; });
+  me.base.forEach((u) => { u.exhausted = false; });
   for (const bf of s.battlefields) for (const u of bf.units) if (u.ownerId === s.activePlayer) u.exhausted = false;
   log(s, `— Turn ${s.turn}: ${me.name}'s Awaken Phase — everything readies.`);
   // Beginning: score holds (+ Hunt XP), once per battlefield.
