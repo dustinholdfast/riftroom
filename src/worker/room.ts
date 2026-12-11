@@ -290,7 +290,7 @@ export class RoomDO implements DurableObject {
       }
       // ---- Riftbound game (rules engine) ----
       case 'game_start': {
-        if (this.game && this.game.status === 'playing') { ws.send(JSON.stringify({ type: 'error', message: 'A game is already running in this room.' })); break; }
+        // Always rebuilds the table (acts as reset) with every connected player who has a deck.
         await this.load();
         const players = [...this.socketsMapUsernames()].filter((p) => (this.decks.get(p.userId) || []).length > 0);
         if (!players.length) { ws.send(JSON.stringify({ type: 'error', message: 'Connect with a deck first (select one in the lobby).' })); break; }
