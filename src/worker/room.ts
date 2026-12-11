@@ -82,6 +82,7 @@ export class RoomDO implements DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const isUpgrade = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
     const userId = url.searchParams.get('userId') || '';
     const name = url.searchParams.get('name') || 'Player';
     let deckJson = url.searchParams.get('deck') || '';
@@ -91,6 +92,14 @@ export class RoomDO implements DurableObject {
     deckCards = deckCards.slice(0, 200);
 
     const state = await this.ensureRoom(userId, name, deckCards);
+
+    // Plain (non-upgrade) request: used to force-create the room; return snapshot.
+    if (!isUpgrade) {
+      return new Response(JSON.stringify({ ok: true, state }), {
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [`u:${userId}`]);
