@@ -163,9 +163,10 @@ export class RoomDO implements DurableObject {
     if (typeof message !== 'string') return;
     let msg: { type: string; [k: string]: unknown };
     try { msg = JSON.parse(message); } catch { return; }
-    const att = this.userIdFor(ws);
-    const userId = att || '';
+    // Load state FIRST: on a hibernation wake, userIdFor's tag lookup needs
+    // the player list, which lives in stored state.
     const s = this.state || (await this.load());
+    const userId = this.userIdFor(ws);
     if (!s) return;
     const me = s.players[userId];
     if (!me) return;
