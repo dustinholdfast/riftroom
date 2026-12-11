@@ -85,6 +85,9 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         </div>
         <div className="row">
           {!game && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
+          {game && game.status === 'setup' && (
+            <button onClick={() => send({ type: 'game_start' })}>Restart game</button>
+          )}
           {game && (
             <button className="primary" onClick={() => send({ type: 'game_end_turn' })}
               disabled={game.status !== 'playing' || game.phase !== 'main' || game.activePlayer !== user.id}>
