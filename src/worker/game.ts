@@ -38,7 +38,7 @@ export interface GamePlayer {
   runeDeck: { code: string; name: string; domain: string }[];
   runesBoard: RuneOnBoard[];
   score: number; xp: number;
-  ready: boolean; mulliganTaken: boolean;
+  ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean;
 }
 export interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 export interface GameState {
@@ -109,7 +109,7 @@ export function buildGame(players: { userId: string; name: string; deckCards: { 
       base: [],
       mainDeck: shuffle(deck), hand: [], trash: [],
       runeDeck: shuffle(runeDeck), runesBoard: [], score: 0, xp: 0,
-      ready: false, mulliganTaken: false,
+      ready: false, mulliganTaken: false, firstTurnDone: false,
     };
     // One battlefield per player, at random from three offered (rule 114).
     const three = battlefieldPool.slice(idx * 3, idx * 3 + 3);
@@ -203,8 +203,9 @@ export function beginTurn(s: GameState): void {
     log(s, `${me.name} holds ${held} battlefield${held === 1 ? '' : 's'}: +${held} point${held === 1 ? '' : 's'} (score ${me.score}).`);
     checkWin(s);
   }
-  // Channel: 2 runes (3 on your first turn if you went second).
-  const channelCount = s.turn === 1 && s.activePlayer !== s.firstPlayerId ? 3 : 2;
+  // Channel: 2 runes — 3 on your first turn if you went second (last player).
+  const channelCount = !me.firstTurnDone && s.activePlayer !== s.firstPlayerId ? 3 : 2;
+  me.firstTurnDone = true;
   for (let i = 0; i < channelCount && me.runeDeck.length; i++) {
     const r = me.runeDeck.shift() as { code: string; name: string; domain: string };
     me.runesBoard.push({ iid: crypto.randomUUID(), code: r.code, name: r.name, domain: r.domain, exhausted: false });
