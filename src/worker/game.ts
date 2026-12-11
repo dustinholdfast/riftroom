@@ -161,6 +161,8 @@ export function readyUp(s: GameState, userId: string): string | null {
     s.firstPlayerId = all[crypto.getRandomValues(new Uint32Array(1))[0] % all.length].userId;
     s.activePlayer = s.firstPlayerId;
     log(s, `Random first player: ${s.players[s.activePlayer].name}.`);
+    // Rule 117: each player draws an opening hand of 4 (mulligan window already passed).
+    all.forEach((x) => drawCards(s, x.userId, OPENING_HAND));
     beginTurn(s);
   }
   return null;
