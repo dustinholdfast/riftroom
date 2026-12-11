@@ -7,6 +7,7 @@ export interface CardInstance {
   imageUrl?: string;
   faceDown?: boolean;
 }
+import { buildGame, setLegend, takeMulligan, readyUp, playCard, moveUnit, endTurn, type GameState } from './game';
 
 export interface Zone { cards: CardInstance[] }
 
@@ -44,6 +45,8 @@ const card = (c: { code: string; name: string; imageUrl?: string }): CardInstanc
 
 export class RoomDO implements DurableObject {
   private state: RoomState | null = null;
+  private game: GameState | null = null;
+  private decks = new Map<string, { code: string; name: string; imageUrl?: string }[]>(); // userId -> connected deck
   private sockets = new Map<WebSocket, { userId: string }>();
   private storage: DurableObjectStorage;
 
@@ -52,11 +55,18 @@ export class RoomDO implements DurableObject {
   }
 
   private async load(): Promise<RoomState> {
-    if (!this.state) this.state = (await this.storage.get<RoomState>('state')) || null;
+    if (!this.state) {
+      this.state = (await this.storage.get<RoomState>('state')) || null;
+      this.game = (await this.storage.get<GameState>('game')) || null;
+      const decks = (await this.storage.get('decks')) as [string, { code: string; name: string; imageUrl?: string }[]][] | undefined;
+      this.decks = new Map(decks || []);
+    }
     return this.state as RoomState;
   }
   private async save(): Promise<void> {
     if (this.state) await this.storage.put('state', this.state);
+    if (this.game) await this.storage.put('game', this.game);
+    await this.storage.put('decks', [...this.decks]);
   }
 
   private async ensureRoom(userId: string, name: string, hostDeck?: { code: string; name: string; imageUrl?: string }[]): Promise<RoomState> {
@@ -98,6 +108,8 @@ export class RoomDO implements DurableObject {
     deckCards = deckCards.slice(0, 200);
 
     const state = await this.ensureRoom(userId, name, deckCards);
+    if (deckCards.length) this.decks.set(userId, deckCards);
+    await this.save();
 
     // Plain (non-upgrade) request: used to force-create the room; return snapshot.
     if (!isUpgrade) {
@@ -112,7 +124,7 @@ export class RoomDO implements DurableObject {
     this.sockets.set(server, { userId });
     server.serializeAttachment({ userId });
 
-    server.send(JSON.stringify({ type: 'state', you: userId, state }));
+    server.send(JSON.stringify({ type: 'state', you: userId, state, game: this.game }));
     this.broadcastPresence();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -276,10 +288,79 @@ export class RoomDO implements DurableObject {
         ws.send(JSON.stringify({ type: 'pong' }));
         break;
       }
+      // ---- Riftbound game (rules engine) ----
+      case 'game_start': {
+        if (this.game && this.game.status !== 'gameover') { ws.send(JSON.stringify({ type: 'error', message: 'A game is already running in this room.' })); break; }
+        await this.load();
+        const players = [...this.socketsMapUsernames()].filter((p) => (this.decks.get(p.userId) || []).length > 0);
+        if (!players.length) { ws.send(JSON.stringify({ type: 'error', message: 'Connect with a deck first (select one in the lobby).' })); break; }
+        const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
+        this.game = buildGame(players.map((p) => ({ userId: p.userId, name: p.name, deckCards: deckFor(p.userId) })));
+        this.log(`Game started with ${players.length} player(s): ${players.map((p) => p.name).join(' vs ')}. Pick a Legend, mulligan, then ready up.`);
+        this.broadcastGame();
+        break;
+      }
+      case 'game_legend': {
+        const err = this.game && setLegend(this.game, userId, String(msg.code || ''));
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_mulligan': {
+        const err = this.game && takeMulligan(this.game, userId, (Array.isArray(msg.iids) ? msg.iids : []).map(String));
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_ready': {
+        const err = this.game && readyUp(this.game, userId);
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_play': {
+        const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx));
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_move': {
+        const err = this.game && moveUnit(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx));
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_end_turn': {
+        const err = this.game && endTurn(this.game, userId);
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
       default:
         break;
     }
     await this.save();
+  }
+
+  private socketsMapUsernames(): { userId: string; name: string }[] {
+    const out: { userId: string; name: string }[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const uid = this.userIdFor(ws);
+      if (uid && this.state?.players[uid]) {
+        out.push({ userId: uid, name: this.state.players[uid].name });
+      }
+    }
+    return out;
+  }
+  private log(text: string): void {
+    this.state?.log.push({ t: Date.now(), text });
+    if (this.state && this.state.log.length > 150) this.state.log.splice(0, this.state.log.length - 150);
+  }
+  private replyErr(ws: WebSocket, err: string | null | false | GameState): void {
+    if (typeof err === 'string' && err) ws.send(JSON.stringify({ type: 'error', message: err }));
+  }
+  private broadcastGame(): void {
+    if (this.game) this.broadcast({ type: 'game', game: this.game });
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {

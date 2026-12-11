@@ -1,0 +1,452 @@
+// Riftbound rules engine (Core Rules rev 2026-10-09) for Riftroom.
+// Implemented: 6-phase turn structure (Awaken, Beginning+hold scoring, Channel,
+// Draw, Main, Ending+heal+pool clear), rune payment (exhaust=Energy, recycle=
+// Power of the rune's domain, recycled rune goes to the bottom of the rune deck),
+// unit play with auto-pay, unit movement, non-combat showdowns (empty battlefield
+// takeover = conquer), combat (Might totals, Assault/Tank/Shield keywords,
+// simultaneous damage, lethal-first assignment, Tank order), combat cleanup +
+// global heal, Hunt XP on conquer/hold, Victory Score 8.
+// Out of scope (next milestone): spell/gear effects, Legend abilities, Champion
+// Zone, Hidden cards, Stun application (keyword parsed but nothing applies it).
+import cardDb from '../../data/cards.json';
+
+export interface CardDef {
+  code: string; name: string; subtitle?: string; fullName?: string; set?: string;
+  type: string; energy: number | null; power: number | null; might: number | null;
+  domains: string[]; kw: { hunt?: number; assault?: number; tank?: boolean; shield?: number };
+  imageUrl?: string;
+}
+const DB = new Map<string, CardDef>((cardDb as CardDef[]).map((c) => [c.code, c]));
+export const cardDef = (code: string): CardDef | undefined => DB.get(code);
+
+export const VICTORY_SCORE = 8; // rule: Victory Score is 8 in a Duel
+export const RUNE_DECK_SIZE = 12;
+export const OPENING_HAND = 4;
+const BASIC_RUNES = ['Body', 'Calm', 'Chaos', 'Fury', 'Mind', 'Order'];
+const PHASES = ['awaken', 'beginning', 'channel', 'draw', 'main', 'ending'] as const;
+export type Phase = (typeof PHASES)[number];
+
+export interface GameUnit {
+  iid: string; code: string; name: string; imageUrl?: string;
+  ownerId: string; damage: number; exhausted: boolean; stunned: boolean;
+}
+export interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
+export interface GamePlayer {
+  userId: string; name: string; legendCode: string | null; legendName: string | null;
+  base: GameUnit[];
+  mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[];
+  runeDeck: { code: string; name: string; domain: string }[];
+  runesBoard: RuneOnBoard[];
+  score: number; xp: number;
+  ready: boolean; mulliganTaken: boolean;
+}
+export interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
+export interface GameState {
+  status: 'setup' | 'playing' | 'gameover';
+  phase: Phase; turn: number; activePlayer: string; firstPlayerId: string;
+  winnerId: string | null;
+  battlefields: Battlefield[];
+  players: Record<string, GamePlayer>;
+  log: { t: number; text: string }[];
+}
+export type ZoneName = 'hand' | 'deck' | 'trash' | 'battlefield';
+
+const mkUnit = (c: CardDef, ownerId: string): GameUnit => ({
+  iid: crypto.randomUUID(), code: c.code, name: c.name,
+  ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}),
+  ownerId, damage: 0, exhausted: false, stunned: false,
+});
+const log = (s: GameState, text: string) => {
+  s.log.push({ t: Date.now(), text });
+  if (s.log.length > 150) s.log.splice(0, s.log.length - 150);
+};
+const shuffle = <T,>(a: T[]): T[] => {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const unitsAt = (s: GameState, bfIdx: number): GameUnit[] => s.battlefields[bfIdx]?.units ?? [];
+const playerUnitsAt = (s: GameState, bfIdx: number, userId: string): GameUnit[] =>
+  unitsAt(s, bfIdx).filter((u) => u.ownerId === userId);
+
+/** Effective Might: base + Shield while defending at a battlefield. Stun doesn't lower Might. */
+function effectiveMight(u: GameUnit, defending: boolean): number {
+  const def = cardDef(u.code);
+  let m = def?.might ?? 0;
+  if (defending && def?.kw.shield) m += def.kw.shield;
+  return Math.max(0, m);
+}
+function assaultBonus(u: GameUnit): number {
+  const def = cardDef(u.code);
+  return def?.kw.assault ?? 0; // +N Might while attacker
+}
+
+export function buildGame(players: { userId: string; name: string; deckCards: { code: string; name: string; imageUrl?: string }[] }[], rngFirst?: string): GameState {
+  const s: GameState = {
+    status: 'setup', phase: 'awaken', turn: 0, activePlayer: '', firstPlayerId: rngFirst || '',
+    winnerId: null, battlefields: [], players: {}, log: [],
+  };
+  const battlefieldPool = shuffle((cardDb as CardDef[]).filter((c) => c.type === 'Battlefield'));
+  players.forEach((p, idx) => {
+    const deck = p.deckCards.map((u) => ({
+      iid: crypto.randomUUID(), code: u.code, name: u.name,
+      ...(u.imageUrl ? { imageUrl: u.imageUrl } : {}),
+      ownerId: p.userId, damage: 0, exhausted: false, stunned: false,
+    }));
+    // Rune deck: 12 basic runes distributed evenly across the deck's domains (rule: Rune Deck of 12 runes).
+    const domains = [...new Set(deck.map((u) => cardDef(u.code)?.domains?.[0]).filter((d): d is string => !!d && BASIC_RUNES.includes(d)))];
+    const domainList = domains.length ? domains : ['Fury'];
+    const runeDeck: { code: string; name: string; domain: string }[] = [];
+    for (let i = 0; i < RUNE_DECK_SIZE; i++) {
+      const dom = domainList[i % domainList.length];
+      const runeCard = (cardDb as CardDef[]).find((c) => c.type === 'Rune' && c.domains[0] === dom);
+      if (runeCard) runeDeck.push({ code: runeCard.code, name: runeCard.name, domain: dom });
+    }
+    s.players[p.userId] = {
+      userId: p.userId, name: p.name, legendCode: null, legendName: null,
+      base: [],
+      mainDeck: shuffle(deck), hand: [], trash: [],
+      runeDeck: shuffle(runeDeck), runesBoard: [], score: 0, xp: 0,
+      ready: false, mulliganTaken: false,
+    };
+    // One battlefield per player, at random from three offered (rule 114).
+    const three = battlefieldPool.slice(idx * 3, idx * 3 + 3);
+    const chosen = three[crypto.getRandomValues(new Uint32Array(1))[0] % three.length];
+    s.battlefields.push({ code: chosen.code, name: chosen.name, ...(chosen.imageUrl ? { imageUrl: chosen.imageUrl } : {}), controllerId: null, units: [] });
+    log(s, `${p.name} brought battlefield: ${chosen.name} (offered: ${three.map((b) => b.name).join(', ')})`);
+  });
+  return s;
+}
+
+export function setLegend(s: GameState, userId: string, code: string): string | null {
+  const def = cardDef(code);
+  if (!def || def.type !== 'Legend') return 'Pick a Legend card.';
+  const p = s.players[userId];
+  if (!p) return 'Not in this game.';
+  p.legendCode = code; p.legendName = def.name;
+  log(s, `${p.name} pledged Legend: ${def.name}.`);
+  return null;
+}
+
+export function takeMulligan(s: GameState, userId: string, replaceIids: string[]): string | null {
+  const p = s.players[userId];
+  if (!p || s.status !== 'setup') return 'Not in setup.';
+  if (p.mulliganTaken) return 'You already mulliganed.';
+  if (replaceIids.length > 2) return 'You may replace at most two cards.';
+  const replaced = p.hand.filter((u) => replaceIids.includes(u.iid));
+  if (replaced.length !== replaceIids.length) return 'Unknown card in mulligan.';
+  p.hand = p.hand.filter((u) => !replaceIids.includes(u.iid));
+  p.mainDeck.push(...replaced);
+  p.mainDeck = shuffle(p.mainDeck);
+  for (let i = 0; i < replaced.length; i++) {
+    const c = p.mainDeck.shift();
+    if (c) p.hand.push(c);
+  }
+  p.mulliganTaken = true;
+  log(s, `${p.name} replaced ${replaced.length} card${replaced.length === 1 ? '' : 's'} (mulligan).`);
+  return null;
+}
+
+export function readyUp(s: GameState, userId: string): string | null {
+  const p = s.players[userId];
+  if (!p || s.status !== 'setup') return 'Not in setup.';
+  p.ready = true;
+  log(s, `${p.name} is ready.`);
+  const all = Object.values(s.players);
+  if (all.every((x) => x.ready)) {
+    s.status = 'playing';
+    s.turn = 1;
+    s.firstPlayerId = all[crypto.getRandomValues(new Uint32Array(1))[0] % all.length].userId;
+    s.activePlayer = s.firstPlayerId;
+    log(s, `Random first player: ${s.players[s.activePlayer].name}.`);
+    beginTurn(s);
+  }
+  return null;
+}
+
+function drawCards(s: GameState, userId: string, n: number): void {
+  const p = s.players[userId];
+  for (let i = 0; i < n; i++) {
+    const c = p.mainDeck.shift();
+    if (c) p.hand.push(c);
+    else log(s, `${p.name} cannot draw — deck empty.`);
+  }
+}
+
+export function beginTurn(s: GameState): void {
+  // Phase 1-3: Awaken, Beginning (hold scoring), Channel — then Draw, then Main.
+  const me = s.players[s.activePlayer];
+  // Awaken: ready everything I control.
+  me.runesBoard.forEach((r) => { r.exhausted = false; });
+  for (const bf of s.battlefields) for (const u of bf.units) if (u.ownerId === s.activePlayer) u.exhausted = false;
+  log(s, `— Turn ${s.turn}: ${me.name}'s Awaken Phase — everything readies.`);
+  // Beginning: score holds (+ Hunt XP), once per battlefield.
+  let held = 0;
+  s.battlefields.forEach((bf, i) => {
+    if (bf.controllerId === s.activePlayer) {
+      bf.controllerId = playerUnitsAt(s, i, s.activePlayer).length > 0 ? s.activePlayer : null; // control requires a unit there
+    }
+    if (bf.controllerId === s.activePlayer) {
+      held++;
+      bf.units.filter((u) => u.ownerId === s.activePlayer).forEach((u) => {
+        const kw = cardDef(u.code)?.kw;
+        if (kw?.hunt) { me.xp += kw.hunt; log(s, `${u.name} [Hunt ${kw.hunt}] — ${me.name} gains ${kw.hunt} XP.`); }
+      });
+    }
+  });
+  if (held) {
+    me.score += held;
+    log(s, `${me.name} holds ${held} battlefield${held === 1 ? '' : 's'}: +${held} point${held === 1 ? '' : 's'} (score ${me.score}).`);
+    checkWin(s);
+  }
+  // Channel: 2 runes (3 on your first turn if you went second).
+  const channelCount = s.turn === 1 && s.activePlayer !== s.firstPlayerId ? 3 : 2;
+  for (let i = 0; i < channelCount && me.runeDeck.length; i++) {
+    const r = me.runeDeck.shift() as { code: string; name: string; domain: string };
+    me.runesBoard.push({ iid: crypto.randomUUID(), code: r.code, name: r.name, domain: r.domain, exhausted: false });
+  }
+  log(s, `${me.name} channels ${channelCount} runes.`);
+  // Draw phase: draw 1.
+  drawCards(s, s.activePlayer, 1);
+  s.phase = 'main';
+  log(s, `${me.name}'s Main Phase.`);
+}
+
+export function endTurn(s: GameState, userId: string): string | null {
+  if (s.status !== 'playing' || s.phase !== 'main' || s.activePlayer !== userId) return 'Not your turn.';
+  // Ending Phase: every unit on the board heals, rune pools empty, pass turn.
+  // (Runes do NOT ready here — they ready in the controller's own Awaken Phase.)
+  for (const bf of s.battlefields) bf.units.forEach((u) => { u.damage = 0; });
+  Object.values(s.players).forEach((p) => {
+    p.hand.forEach((u) => { u.damage = 0; });
+  });
+  resetConquered(s);
+  log(s, `${s.players[userId].name}'s Ending Phase — all units heal, pools empty.`);
+  s.turn++;
+  s.activePlayer = Object.keys(s.players).find((id) => id !== userId) || userId;
+  beginTurn(s);
+  return null;
+}
+
+/** Pay a card's cost with the player's runes: exhaust ready runes for Energy,
+ *  then recycle runes of the card's domains for each Power symbol. */
+function autoPay(s: GameState, p: GamePlayer, def: CardDef): string | null {
+  const energyNeeded = def.energy ?? 0;
+  const powerNeeded = def.power ?? 0;
+  const payDomains = def.domains.filter((d) => BASIC_RUNES.includes(d));
+  const ready = p.runesBoard.filter((r) => !r.exhausted);
+  if (ready.length < energyNeeded) return `Need ${energyNeeded} Energy — only ${ready.length} ready runes. (Runes ready in your Awaken Phase.)`;
+  const exhaustedOrder = ready.slice(0, energyNeeded);
+  // Power: recycled runes may be ready or already exhausted this payment.
+  const pool = [...p.runesBoard]; // all on-board runes can be recycled
+  const recycle: RuneOnBoard[] = [];
+  for (let i = 0; i < powerNeeded; i++) {
+    const r = pool.find((x) => payDomains.includes(x.domain) && !recycle.includes(x));
+    if (!r) return `Need ${powerNeeded} ${payDomains.join('/')} Power — not enough matching runes on board.`;
+    recycle.push(r);
+  }
+  exhaustedOrder.forEach((r) => { r.exhausted = true; });
+  recycle.forEach((r) => {
+    p.runesBoard = p.runesBoard.filter((x) => x.iid !== r.iid);
+    p.runeDeck.push({ code: r.code, name: r.name, domain: r.domain }); // recycled rune goes to the bottom of the rune deck
+  });
+  return null;
+}
+
+export function playCard(s: GameState, userId: string, iid: string, bfIdx: number | null): string | null {
+  if (s.status !== 'playing' || s.phase !== 'main') return 'You can play cards only in your Main Phase.';
+  if (s.activePlayer !== userId) return 'Not your turn.';
+  const p = s.players[userId];
+  const card = p.hand.find((u) => u.iid === iid);
+  if (!card) return 'That card is not in your hand.';
+  const def = cardDef(card.code);
+  if (!def) return 'Unknown card.';
+  if (def.type !== 'Unit') return `Only Units can be played for now (spells/gear come next) — ${def.name} is a ${def.type}.`;
+  const err = autoPay(s, p, def);
+  if (err) return err;
+  p.hand = p.hand.filter((u) => u.iid !== iid);
+  const entersExhausted = true; // rule: a unit enters play exhausted
+  card.exhausted = entersExhausted;
+
+  if (bfIdx === null || !s.battlefields[bfIdx]) {
+    log(s, `${p.name} plays ${def.name} to their base (cost ${def.energy ?? 0} Energy${def.power ? ` + ${def.power} ${def.domains.join('/')} Power` : ''}).`);
+    p.base.push(card);
+  } else {
+    const bf = s.battlefields[bfIdx];
+    if (bf.controllerId === userId || bf.units.length === 0) {
+      bf.units.push(card);
+      log(s, `${p.name} plays ${def.name} to ${bf.name}.`);
+      if (bf.controllerId !== userId) takeControl(s, userId, bfIdx);
+    } else {
+      bf.units.push(card);
+      log(s, `${p.name} plays ${def.name} to ${bf.name} — enemy units there, combat begins!`);
+      resolveCombat(s, bfIdx, userId);
+    }
+  }
+  checkWin(s);
+  return null;
+}
+
+export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: number | null): string | null {
+  if (s.status !== 'playing' || s.phase !== 'main') return 'You can move only in your Main Phase.';
+  if (s.activePlayer !== userId) return 'Not your turn.';
+  const p = s.players[userId];
+  let unit: GameUnit | undefined = p.base.find((u) => u.iid === iid);
+  let from: 'base' | number = 'base';
+  if (!unit) {
+    for (let i = 0; i < s.battlefields.length; i++) {
+      const u = s.battlefields[i].units.find((x) => x.iid === iid && x.ownerId === userId);
+      if (u) { unit = u; from = i; break; }
+    }
+  }
+  if (!unit) return 'That unit is not on your board.';
+  if (unit.exhausted) return `${unit.name} is exhausted — a unit's move costs an exhaust, so it moves once per turn.`;
+  unit.exhausted = true; // rule: a unit's own move costs an exhaust
+
+  if (bfIdx === null) {
+    if (from === 'base') return 'Already at your base.';
+    const bf = s.battlefields[from as number];
+    bf.units = bf.units.filter((u) => u.iid !== iid);
+    p.base.push(unit);
+    log(s, `${p.name} moves ${unit.name} back to their base.`);
+    updateControl(s, from as number);
+    return null;
+  }
+  const bf = s.battlefields[bfIdx];
+  if (from === 'base') { p.base.splice(p.base.indexOf(unit), 1); }
+  else { s.battlefields[from as number].units = s.battlefields[from as number].units.filter((u) => u.iid !== iid); updateControl(s, from as number); }
+  const enemyThere = bf.units.some((u) => u.ownerId !== userId);
+  bf.units.push(unit);
+  if (bf.controllerId === userId || bf.units.every((u) => u.ownerId === userId)) {
+    log(s, `${p.name} moves ${unit.name} to ${bf.name}.`);
+    if (bf.controllerId !== userId) takeControl(s, userId, bfIdx);
+  } else if (enemyThere) {
+    log(s, `${p.name} moves ${unit.name} to ${bf.name} — enemy units there, combat begins!`);
+    resolveCombat(s, bfIdx, userId);
+  } else {
+    // Non-combat showdown at an empty/uncontrolled battlefield: with no Action/Reaction
+    // cards implemented, both players pass in a row and the mover takes control if
+    // their units are the only ones there.
+    log(s, `Showdown at ${bf.name} — both players pass.`);
+    if (bf.units.every((u) => u.ownerId === userId)) takeControl(s, userId, bfIdx);
+  }
+  checkWin(s);
+  return null;
+}
+
+function takeControl(s: GameState, userId: string, bfIdx: number): void {
+  const bf = s.battlefields[bfIdx];
+  if (bf.controllerId === userId) return;
+  bf.controllerId = userId;
+  const p = s.players[userId];
+  if (!conqueredThisTurn(s, bfIdx)) {
+    p.score += 1;
+    log(s, `${p.name} CONQUERS ${bf.name}: +1 point (score ${p.score}).`);
+    bf.units.filter((u) => u.ownerId === userId).forEach((u) => {
+      const kw = cardDef(u.code)?.kw;
+      if (kw?.hunt) { p.xp += kw.hunt; log(s, `${u.name} [Hunt ${kw.hunt}] — ${p.name} gains ${kw.hunt} XP.`); }
+    });
+    markConquered(s, bfIdx);
+    checkWin(s);
+  }
+}
+
+// once-per-turn-per-battlefield conquer tracking
+interface WithConquered { conquered?: Record<number, string> }
+function markConquered(s: GameState, bfIdx: number): void {
+  const w = s as GameState & WithConquered;
+  w.conquered = w.conquered || {};
+  w.conquered[bfIdx] = s.activePlayer;
+}
+function conqueredThisTurn(s: GameState, bfIdx: number): boolean {
+  const w = s as GameState & WithConquered;
+  return w.conquered?.[bfIdx] !== undefined;
+}
+function resetConquered(s: GameState): void {
+  (s as GameState & WithConquered).conquered = {};
+}
+function updateControl(s: GameState, bfIdx: number): void {
+  const bf = s.battlefields[bfIdx];
+  if (bf.units.length === 0) bf.controllerId = null;
+}
+
+export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): void {
+  const bf = s.battlefields[bfIdx];
+  const atk = playerUnitsAt(s, bfIdx, attackerId);
+  const def = bf.units.filter((u) => u.ownerId !== attackerId);
+  const defenderId = def[0]?.ownerId;
+  if (!defenderId) return;
+  const atkMight = atk.reduce((a, u) => a + effectiveMight(u, false) + assaultBonus(u), 0);
+  const defMight = def.reduce((a, u) => a + effectiveMight(u, true), 0);
+  log(s, `Combat at ${bf.name}: attacker ${s.players[attackerId].name} ${atkMight} Might vs defender ${s.players[defenderId].name} ${defMight} Might.`);
+
+  // Assign damage: attacker first, lethal-first; Tank units must be assigned first.
+  const assign = (dmg: number, targets: GameUnit[], defending: boolean): void => {
+    const order = [...targets.filter((u) => cardDef(u.code)?.kw.tank), ...targets.filter((u) => !cardDef(u.code)?.kw.tank)];
+    let left = dmg;
+    for (const t of order) {
+      if (left <= 0) break;
+      const need = effectiveMight(t, defending) - t.damage;
+      const give = Math.min(need, left); // must give lethal before moving on (Tank first)
+      t.damage += give;
+      left -= give;
+    }
+  };
+  assign(atkMight, def, true);   // attacker splits among defenders
+  assign(defMight, atk, false);  // defender splits among attackers
+  log(s, `Damage dealt simultaneously.`);
+
+  // Deaths: damage >= Might (checked with defender bonuses, since Might "as it is now").
+  const survivors: GameUnit[] = [];
+  const deadByOwner: Record<string, GameUnit[]> = {};
+  for (const u of bf.units) {
+    if (u.damage >= effectiveMight(u, u.ownerId !== attackerId)) {
+      (deadByOwner[u.ownerId] = deadByOwner[u.ownerId] || []).push(u);
+    } else survivors.push(u);
+  }
+  bf.units = survivors;
+  const pAtk = s.players[attackerId];
+  const pDef = s.players[defenderId];
+  for (const [owner, dead] of Object.entries(deadByOwner)) {
+    const ownerPlayer = owner === attackerId ? pAtk : pDef;
+    ownerPlayer.trash.push(...dead);
+    dead.forEach((u) => log(s, `${u.name} dies.`));
+  }
+  // Combat cleanup: every unit on the board heals.
+  for (const b of s.battlefields) b.units.forEach((u) => { u.damage = 0; });
+  log(s, `Combat cleanup — all units heal.`);
+
+  // Control: side with surviving units takes/holds the battlefield.
+  const atkLeft = playerUnitsAt(s, bfIdx, attackerId);
+  const defLeft = bf.units.filter((u) => u.ownerId !== attackerId);
+  if (atkLeft.length && !defLeft.length && bf.controllerId !== attackerId) {
+    bf.controllerId = attackerId;
+    pAtk.score += 1;
+    log(s, `${pAtk.name} CONQUERS ${bf.name}: +1 point (score ${pAtk.score}).`);
+    atkLeft.forEach((u) => {
+      const kw = cardDef(u.code)?.kw;
+      if (kw?.hunt) { pAtk.xp += kw.hunt; log(s, `${u.name} [Hunt ${kw.hunt}] — ${pAtk.name} gains ${kw.hunt} XP.`); }
+    });
+    markConquered(s, bfIdx);
+  } else if (!atkLeft.length && !defLeft.length) {
+    bf.controllerId = null;
+    log(s, `Everyone died — ${bf.name} is uncontrolled.`);
+  } else if (defLeft.length) {
+    log(s, `${pDef.name} defends ${bf.name}.`);
+  }
+  checkWin(s);
+}
+
+export function checkWin(s: GameState): void {
+  if (s.status !== 'playing') return;
+  for (const p of Object.values(s.players)) {
+    if (p.score >= VICTORY_SCORE) {
+      s.status = 'gameover';
+      s.winnerId = p.userId;
+      log(s, `★ ${p.name} wins with ${p.score} points (Victory Score ${VICTORY_SCORE})!`);
+      return;
+    }
+  }
+}
