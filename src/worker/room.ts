@@ -357,7 +357,10 @@ export class RoomDO implements DurableObject {
     if (this.state && this.state.log.length > 150) this.state.log.splice(0, this.state.log.length - 150);
   }
   private replyErr(ws: WebSocket, err: string | null | false | GameState): void {
-    if (typeof err === 'string' && err) ws.send(JSON.stringify({ type: 'error', message: err }));
+    if (typeof err === 'string' && err) {
+      // Include current game state so the client can resync after a rejected action.
+      ws.send(JSON.stringify({ type: 'error', message: err, game: this.game }));
+    }
   }
   private broadcastGame(): void {
     if (this.game) this.broadcast({ type: 'game', game: this.game });
