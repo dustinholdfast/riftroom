@@ -1,0 +1,155 @@
+import React, { useEffect, useState } from 'react';
+import type { User } from './api';
+import { api } from './api';
+import { Lobby } from './lobby';
+import { RoomView } from './room';
+
+type Route = { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
+
+function parseHash(): Route {
+  const h = location.hash.replace(/^#/, '');
+  const m = h.match(/^room\/([A-Z2-7]{6})$/);
+  if (m) return { page: 'room', code: m[1] };
+  if (h === 'lobby') return { page: 'lobby' };
+  return { page: 'home' };
+}
+
+export function App() {
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [signError, setSignError] = useState('');
+
+  useEffect(() => {
+    const onHash = () => setRoute(parseHash());
+    addEventListener('hashchange', onHash);
+    api.me().then((d) => setUser(d.user)).catch(() => setUser(null)).finally(() => setLoading(false));
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+
+  const go = (hash: string) => {
+    location.hash = hash;
+    setRoute(parseHash());
+  };
+
+  async function signOut() {
+    await api.logout();
+    setUser(null);
+    go('');
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <a className="brand" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>
+          Rift<span>room</span>
+        </a>
+        <nav className="row">
+          {user && (
+            <>
+              <span className="badge">{user.name}</span>
+              <button onClick={() => go('lobby')}>Lobby</button>
+              <button onClick={signOut}>Sign out</button>
+            </>
+          )}
+          {!user && !loading && <button className="primary" onClick={() => go('lobby')}>Sign in</button>}
+        </nav>
+      </header>
+
+      {route.page === 'home' && <Home user={user} onEnter={() => go('lobby')} />}
+      {route.page === 'lobby' && (loading ? <p className="wrap">Loading…</p> : !user
+        ? <SignIn onSignedIn={(u) => { setUser(u); go('lobby'); }} error={signError} setError={setSignError} />
+        : <Lobby user={user} onEnterRoom={(code) => go(`room/${code}`)} />)}
+      {route.page === 'room' && (loading ? <p className="wrap">Loading…</p> : !user
+        ? <SignIn onSignedIn={(u) => { setUser(u); go(`room/${route.code}`); }} error={signError} setError={setSignError} />
+        : <RoomView code={route.code} user={user} />)}
+
+      <footer>
+        Riftroom is an unofficial fan-made simulator. Riftbound and League of Legends are owned by Riot Games.
+        Riot Games does not endorse or sponsor this project. Card data and artwork © Riot Games, used under Riot's fan-content policy.
+      </footer>
+    </>
+  );
+}
+
+function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
+  return (
+    <div>
+      <section className="hero">
+        <h1>Play Riftbound online, together.</h1>
+        <p>
+          Riftroom is an unofficial fan-made Riftbound simulator. Create a room code, paste or import a deck,
+          and play tabletop-style matches in your browser — with manual board controls built for remote play.
+        </p>
+        <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play'}</button>
+        <div className="features wrap">
+          <div className="feature"><h3>Room codes</h3><p>Share a six-character code. Anyone with it can join your table.</p></div>
+          <div className="feature"><h3>Deck import</h3><p>Paste a decklist — cards are matched against the full Riftbound database.</p></div>
+          <div className="feature"><h3>Manual board controls</h3><p>Draw, move, flip, shuffle, mulligan and roll — tabletop-style play.</p></div>
+          <div className="feature"><h3>Live presence</h3><p>Realtime state over WebSockets. Everyone sees the same table.</p></div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void; error: string; setError: (s: string) => void }) {
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function requestCode() {
+    setBusy(true); setError('');
+    try {
+      const d = (await api.requestCode(email)) as { ok: boolean; devCode?: string };
+      setCodeSent(true);
+      setDevCode(d.devCode ?? null);
+      if (d.devCode) setCode(d.devCode);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+
+  async function verify() {
+    setBusy(true); setError('');
+    try {
+      const d = (await api.verify(email, code, name)) as { ok: boolean; user: User };
+      onSignedIn(d.user);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="wrap" style={{ maxWidth: 420, paddingTop: 48 }}>
+      <div className="card">
+        <h2>Sign in</h2>
+        <p className="note">Email code sign-in — no password.</p>
+        <label className="fld">Email
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+        </label>
+        {codeSent && (
+          <>
+            <label className="fld">Display name (first sign-in only)
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your table name" maxLength={32} />
+            </label>
+            <label className="fld">6-digit code
+              <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} inputMode="numeric" />
+            </label>
+            {devCode && <p className="note">Email delivery isn't configured yet — your code is <b>{devCode}</b>.</p>}
+          </>
+        )}
+        <div className="error">{error}</div>
+        <div className="row">
+          {!codeSent
+            ? <button className="primary" disabled={busy || !email} onClick={requestCode}>Send code</button>
+            : <>
+                <button className="primary" disabled={busy || code.length !== 6} onClick={verify}>Verify &amp; sign in</button>
+                <button disabled={busy} onClick={requestCode}>Resend</button>
+              </>}
+        </div>
+      </div>
+    </div>
+  );
+}

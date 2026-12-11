@@ -1,0 +1,34 @@
+// Tiny API + WebSocket client.
+export interface User { id: string; email: string; name: string }
+export interface DeckCard { code: string; name: string; fullName?: string; imageUrl?: string; count: number }
+export interface Deck { id: string; name: string; cards: DeckCard[] }
+
+const j = async (r: Response) => {
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((d as { error?: string }).error || `HTTP ${r.status}`);
+  return d;
+};
+
+export const api = {
+  me: () => fetch('/api/auth/me').then(j) as Promise<{ user: User | null }>,
+  requestCode: (email: string) =>
+    fetch('/api/auth/request-code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }).then(j),
+  verify: (email: string, code: string, name: string) =>
+    fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, name }) }).then(j) as Promise<{ ok: boolean; user: User }>,
+  logout: () => fetch('/api/auth/logout', { method: 'POST' }).then(j),
+  setName: (name: string) => fetch('/api/auth/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then(j),
+  createRoom: (name: string) =>
+    fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then(j) as Promise<{ ok: boolean; code: string }>,
+  getRoom: (code: string) => fetch(`/api/rooms/${code}`).then(j) as Promise<{ ok: boolean; room: { code: string; host_user_id: string } }>,
+  decks: () => fetch('/api/decks').then(j) as Promise<{ decks: Deck[] }>,
+  saveDeck: (name: string, cards: DeckCard[], rawText: string) =>
+    fetch('/api/decks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, cards, rawText }) }).then(j),
+};
+
+export const roomWsUrl = (code: string, name: string, deck: DeckCard[] | null): string => {
+  const deckJson = deck ? encodeURIComponent(JSON.stringify(deck.flatMap((c) => Array.from({ length: c.count }, () => ({ code: c.code, name: c.name, imageUrl: c.imageUrl }))))) : '';
+  const q = new URLSearchParams({ name });
+  if (deckJson) q.set('deck', deckJson);
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/api/rooms/${code}/ws?${q}`;
+};

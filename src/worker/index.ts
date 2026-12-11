@@ -1,0 +1,89 @@
+// Riftroom Worker: API routes + static assets + WebSocket upgrade to RoomDO.
+import { json, roomCode, getCookie, sha256hex } from './util';
+import { requestCode, verifyCode, me as meHandler, logout, updateName, currentUser, type Env } from './auth';
+import { RoomDO } from './room';
+
+export { RoomDO };
+export type { Env };
+
+const CORS_OK = { 'access-control-allow-origin': '*' };
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method.toUpperCase();
+
+    if (path.startsWith('/api/')) {
+      if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_OK });
+
+      // --- auth ---
+      if (path === '/api/auth/request-code' && method === 'POST') return requestCode(env, request);
+      if (path === '/api/auth/verify' && method === 'POST') return verifyCode(env, request);
+      if (path === '/api/auth/me' && method === 'GET') return meHandler(env, request);
+      if (path === '/api/auth/logout' && method === 'POST') return logout(env, request);
+      if (path === '/api/auth/name' && method === 'POST') return updateName(env, request);
+
+      // --- rooms ---
+      if (path === '/api/rooms' && method === 'POST') {
+        const u = await currentUser(env, request);
+        if (!u) return json({ error: 'Not signed in.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as { name?: string };
+        const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 32) : u.display_name || 'Host';
+        const code = roomCode();
+        // Force-create the DO instance with a stable name so the code is the room key.
+        const id = env.ROOM.idFromName(code);
+        await env.ROOM.get(id).fetch(`https://room/init?userId=${u.id}&name=${encodeURIComponent(name)}`);
+        await env.DB.prepare('INSERT OR IGNORE INTO rooms_meta (code, host_user_id, created_at) VALUES (?, ?, ?)').bind(code, u.id, Date.now()).run();
+        return json({ ok: true, code });
+      }
+
+      // WebSocket: /api/rooms/:code/ws?userId=..&name=..&deck=[{code,name,imageUrl}]
+      let m = path.match(/^\/api\/rooms\/([A-Z2-7]{6})\/ws$/);
+      if (m && method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+        const u = await currentUser(env, request);
+        if (!u) return json({ error: 'Not signed in.' }, 401);
+        const code = m[1];
+        const id = env.ROOM.idFromName(code);
+        const deckParam = url.searchParams.get('deck') || '[]';
+        const wsUrl = `https://room/?userId=${encodeURIComponent(u.id)}&name=${encodeURIComponent(url.searchParams.get('name') || u.display_name || 'Player')}&deck=${encodeURIComponent(deckParam)}`;
+        return env.ROOM.get(id).fetch(wsUrl, request);
+      }
+
+      // Room snapshot over HTTP (no WS yet)
+      m = path.match(/^\/api\/rooms\/([A-Z2-7]{6})$/);
+      if (m && method === 'GET') {
+        const row = await env.DB.prepare('SELECT code, host_user_id, created_at FROM rooms_meta WHERE code = ?').bind(m[1]).first();
+        if (!row) return json({ error: 'Room not found.' }, 404);
+        return json({ ok: true, room: row });
+      }
+
+      // --- decks ---
+      if (path === '/api/decks' && method === 'GET') {
+        const u = await currentUser(env, request);
+        if (!u) return json({ error: 'Not signed in.' }, 401);
+        const { results } = await env.DB.prepare('SELECT id, name, cards_json, created_at FROM decks WHERE user_id = ? ORDER BY created_at DESC LIMIT 50').bind(u.id).all<{ id: string; name: string; cards_json: string; created_at: number }>();
+        return json({ decks: (results || []).map((r) => ({ id: r.id, name: r.name, cards: JSON.parse(r.cards_json), createdAt: r.created_at })) });
+      }
+      if (path === '/api/decks' && method === 'POST') {
+        const u = await currentUser(env, request);
+        if (!u) return json({ error: 'Not signed in.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as { name?: string; cards?: { code: string; name: string; count?: number; imageUrl?: string }[]; rawText?: string };
+        const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 60) : 'Imported deck';
+        const list = Array.isArray(body.cards) ? body.cards.slice(0, 200) : [];
+        if (!list.length) return json({ error: 'Deck is empty.' }, 400);
+        const id = crypto.randomUUID();
+        await env.DB.prepare('INSERT INTO decks (id, user_id, name, cards_json, raw_text, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(id, u.id, name, JSON.stringify(list), typeof body.rawText === 'string' ? body.rawText.slice(0, 4000) : null, Date.now()).run();
+        return json({ ok: true, deck: { id, name, cards: list } });
+      }
+
+      return json({ error: 'Not found.' }, 404);
+    }
+
+    // Static assets (SPA)
+    const assetResponse = await env.ASSETS.fetch(request);
+    if (assetResponse.status !== 404) return assetResponse;
+    return env.ASSETS.fetch(new Request(new URL('/', url.origin).toString()));
+  },
+};

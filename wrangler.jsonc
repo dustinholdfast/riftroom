@@ -1,0 +1,24 @@
+// Riftroom — Cloudflare Worker config
+// D1 for accounts/decks, Durable Object per game room for realtime play.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "riftroom",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "riftroom-db",
+      "database_id": "1a4fd07e-a6a2-45dd-91e4-524bf80cdc55"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "RoomDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }]
+}
