@@ -343,14 +343,14 @@ export class RoomDO implements DurableObject {
   }
 
   private socketsMapUsernames(): { userId: string; name: string }[] {
-    const out: { userId: string; name: string }[] = [];
+    const out = new Map<string, { userId: string; name: string }>();
     for (const ws of this.ctx.getWebSockets()) {
       const uid = this.userIdFor(ws);
       if (uid && this.state?.players[uid]) {
-        out.push({ userId: uid, name: this.state.players[uid].name });
+        out.set(uid, { userId: uid, name: this.state.players[uid].name });
       }
     }
-    return out;
+    return [...out.values()];
   }
   private log(text: string): void {
     this.state?.log.push({ t: Date.now(), text });
