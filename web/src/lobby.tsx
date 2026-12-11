@@ -118,7 +118,14 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
         {decks.length === 0 && <p className="note">No decks yet — import one above.</p>}
         {decks.map((d) => (
           <div key={d.id} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', padding: '8px 0', cursor: 'pointer' }}
-            onClick={() => setSelectedDeckId(d.id === selectedDeckId ? null : d.id)}>
+            onClick={() => {
+              const next = d.id === selectedDeckId ? null : d.id;
+              setSelectedDeckId(next);
+              try {
+                if (next) localStorage.setItem('riftroom_selected_deck', next);
+                else localStorage.removeItem('riftroom_selected_deck');
+              } catch { /* private mode */ }
+            }}>
             <div>
               <b>{d.name}</b> <span className="note">({d.cards.reduce((a, c) => a + c.count, 0)} cards)</span>
               <div className="decklist">{d.cards.slice(0, 6).map((c) => <span key={c.code}>{c.count}× {c.name}; </span>)}{d.cards.length > 6 ? '…' : ''}</div>

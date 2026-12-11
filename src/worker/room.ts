@@ -70,13 +70,19 @@ export class RoomDO implements DurableObject {
       if (isHost) s.hostId = userId;
       s.players[userId] = {
         id: userId, name: name || 'Player', online: true,
-        deck: { cards: hostDeck ? hostDeck.map(card) : [] },
+        deck: { cards: [] },
         hand: { cards: [] }, battlefield: { cards: [] }, trash: { cards: [] },
         resources: { cards: [] }, legend: { cards: [] },
       };
       s.log.push({ t: Date.now(), text: `${s.players[userId].name} joined the room.` });
-      await this.save();
     }
+    // Load/refresh deck when the player connects with one and their zones are empty.
+    const me = s.players[userId];
+    if (hostDeck && hostDeck.length && me.deck.cards.length + me.hand.cards.length + me.battlefield.cards.length + me.trash.cards.length + me.resources.cards.length + me.legend.cards.length === 0) {
+      me.deck.cards = hostDeck.map(card);
+      s.log.push({ t: Date.now(), text: `${me.name} loaded ${me.deck.cards.length} cards into their deck.` });
+    }
+    await this.save();
     return s;
   }
 

@@ -26,10 +26,15 @@ export function RoomView({ code, user }: { code: string; user: User }) {
     let cancelled = false;
     let ws: WebSocket | null = null;
     (async () => {
-      // Pick the player's most recent deck to load into the room (MVP behavior).
+      // Pick the player's selected deck (falls back to most recent) to load into the room.
       try {
         const d = (await api.decks()) as { decks: Deck[] };
-        if (!cancelled && d.decks.length) deckRef.current = d.decks[0].cards;
+        if (!cancelled && d.decks.length) {
+          let picked: string | null = null;
+          try { picked = localStorage.getItem('riftroom_selected_deck'); } catch { /* private mode */ }
+          const deck = d.decks.find((x) => x.id === picked) || d.decks[0];
+          deckRef.current = deck.cards;
+        }
       } catch { /* no deck — connect empty */ }
       if (cancelled) return;
       ws = new WebSocket(roomWsUrl(code, user.name, deckRef.current));
