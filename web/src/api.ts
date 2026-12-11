@@ -26,9 +26,8 @@ export const api = {
 };
 
 export const roomWsUrl = (code: string, name: string, deck: DeckCard[] | null): string => {
-  const deckJson = deck ? encodeURIComponent(JSON.stringify(deck.flatMap((c) => Array.from({ length: c.count }, () => ({ code: c.code, name: c.name, imageUrl: c.imageUrl }))))) : '';
   const q = new URLSearchParams({ name });
-  if (deckJson) q.set('deck', deckJson);
+  if (deck) q.set('deck', JSON.stringify(deck.flatMap((c) => Array.from({ length: c.count }, () => ({ code: c.code, name: c.name, imageUrl: c.imageUrl })))));
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/api/rooms/${code}/ws?${q}`;
 };
