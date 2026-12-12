@@ -282,3 +282,7 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
   .matgrid { grid-template-columns: 72px 72px 1fr 72px 72px; }
   .bfstrip { grid-template-columns: 1fr; }
 }
+
+.stat.buff { top: -6px; right: -6px; background: #e6b23c; }
+.tile.targetable { cursor: pointer; }
+.bf.dropready, .miniunits.dropready { outline: 2px dashed var(--accent-2); }
