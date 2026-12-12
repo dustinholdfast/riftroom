@@ -226,7 +226,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
 }) {
   const legend = p.legendCode ? defs[p.legendCode] : undefined;
-  const champ = p.championZone[0];
+  const champ = (p.championZone || [])[0];
   return (
     <div className={`matgrid ${me ? 'me' : 'opp'}`}>
       {me ? (
@@ -468,7 +468,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
             <div><b>Legend:</b> {me.legendName} <span className="badge">locked in</span></div>
           </div>
         )}
-        {me.legendCode && !me.championZone.length && (
+        {me.legendCode && !(me.championZone || []).length && (
           <>
             <p className="note" style={{ marginTop: 12 }}>Now pick your chosen champion (rule 112 — it leaves your Main Deck and sits face-up in your Champion Zone; you can play it from there later).</p>
             <div className="handrow">
@@ -484,7 +484,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
             </div>
           </>
         )}
-        {me.championZone.length > 0 && (
+        {(me.championZone || []).length > 0 && (
           <p><b>Champion:</b> {me.championZone[0].name} <span className="badge">in your Champion Zone</span></p>
         )}
         <p className="note" style={{ marginTop: 12 }}>

@@ -58,6 +58,17 @@ export class RoomDO implements DurableObject {
     if (!this.state) {
       this.state = (await this.storage.get<RoomState>('state')) || null;
       this.game = (await this.storage.get<GameState>('game')) || null;
+      // Migrate games stored before later milestones.
+      if (this.game) {
+        for (const p of Object.values(this.game.players)) {
+          p.championZone = p.championZone || [];
+          p.base = p.base || [];
+          for (const arr of [p.base, p.hand, p.championZone, p.trash, p.mainDeck]) {
+            (arr || []).forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; });
+          }
+        }
+        for (const bf of this.game.battlefields) bf.units.forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; });
+      }
       const decks = (await this.storage.get('decks')) as [string, { code: string; name: string; imageUrl?: string }[]][] | undefined;
       this.decks = new Map(decks || []);
     }
