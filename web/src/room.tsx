@@ -149,59 +149,49 @@ const PHASE_LABEL: Record<string, string> = {
 };
 const VICTORY_SCORE = 8;
 
-function ScoreBar({ game, userId }: { game: GameState; userId: string }) {
+function TurnStrip({ game, userId }: { game: GameState; userId: string }) {
   return (
-    <div className="scorebar">
-      <div className="turnbox">
-        <b>Turn {game.turn}</b> · <span className="phase">{PHASE_LABEL[game.phase] || game.phase}</span>
-      </div>
-      <div className="row" style={{ gap: 18 }}>
+    <div className="turnstrip">
+      <div><b>Turn {game.turn}</b> · <span style={{ color: 'var(--accent-2)', fontWeight: 600 }}>{PHASE_LABEL[game.phase] || game.phase}</span></div>
+      <div className="row" style={{ gap: 10 }}>
         {Object.values(game.players).map((p) => (
-          <div key={p.userId} className="scoreline" style={{ opacity: game.activePlayer === p.userId ? 1 : 0.55 }}>
-            <span className="pname">{p.name}{p.userId === userId ? ' (you)' : ''}</span>
-            <span className="pips">
-              {Array.from({ length: VICTORY_SCORE }, (_, i) => (
-                <span key={i} className={`pip ${i < p.score ? 'on' : ''}`} />
-              ))}
-            </span>
-            <span className="xp-chip">{p.xp} XP</span>
-          </div>
+          <span key={p.userId} className={`badge ${game.activePlayer === p.userId ? '' : ''}`}
+            style={game.activePlayer === p.userId ? { borderColor: 'var(--accent-2)', color: 'var(--accent-2)' } : { opacity: 0.6 }}>
+            {p.name}{p.userId === userId ? ' (you)' : ''}{game.activePlayer === p.userId ? ' — acting' : ''}
+          </span>
         ))}
+        <span className="note">First to {VICTORY_SCORE}</span>
       </div>
-      <span className="note">First to {VICTORY_SCORE}</span>
     </div>
   );
 }
 
-function PlayerMat({ p, defs, isMe, active }: { p: GamePlayer; defs: Defs; isMe?: boolean; active?: boolean }) {
-  const legend = p.legendCode ? defs[p.legendCode] : undefined;
-  const ready = p.runesBoard.filter((r) => !r.exhausted).length;
-  const ex = p.runesBoard.length - ready;
+/** Circular victory track 0–8, like the physical playmat: ring of 0–7, 8 in the center. */
+function ScoreWheel({ game, userId }: { game: GameState; userId: string }) {
+  const mine = game.players[userId]?.score ?? 0;
+  const theirs = Math.max(0, ...Object.values(game.players).filter((p) => p.userId !== userId).map((p) => p.score));
+  const C = 75, R = 56;
+  const ring = Array.from({ length: 8 }, (_, i) => {
+    const a = ((-90 + i * 45) * Math.PI) / 180;
+    return { n: i, x: C + R * Math.cos(a), y: C + R * Math.sin(a) };
+  });
   return (
-    <div className={`mat ${isMe ? 'me' : ''}`} style={active ? { boxShadow: '0 0 0 1px var(--accent-2)' } : {}}>
-      {legend?.imageUrl
-        ? <img className="legend-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
-        : <div className="legend-img" />}
-      <div className="mat-info">
-        <div className="mat-name">{p.name}{isMe ? ' (you)' : ''} {active && <span className="badge">acting</span>}</div>
-        <div className="legend-name">{p.legendName || 'no legend chosen'}</div>
-        <div className="mat-stats">
-          <span>Deck {p.mainDeck.length}</span><span>Trash {p.trash.length}</span><span>Base {p.base.length}</span>
-        </div>
-      </div>
-      <div className="runes">
-        <div className="runerow" style={{ justifyContent: 'flex-end' }}>
-          {p.runesBoard.map((r) => <RuneChip key={r.iid} r={r} />)}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--muted)' }}>runes: {ready} ready / {ex} exhausted</div>
-      </div>
-      {!isMe && (
-        <div className="handbacks" title={`Hand: ${p.hand.length}`}>
-          {Array.from({ length: Math.min(p.hand.length, 8) }, (_, i) => <div key={i} className="handback" />)}
-          <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6, alignSelf: 'center' }}>×{p.hand.length}</span>
-        </div>
-      )}
-    </div>
+    <svg viewBox="0 0 150 150" width="146" height="146" role="img" aria-label="Victory score track">
+      <circle cx={C} cy={C} r={R + 14} fill="none" stroke="rgba(201,168,106,.25)" strokeDasharray="2 3" />
+      {ring.map(({ n, x, y }) => {
+        const iWin = mine > n, tWin = theirs > n;
+        const fill = iWin ? '#e6b23c' : tWin ? '#7fd4c1' : 'rgba(6,13,26,.6)';
+        const txt = iWin ? '#1a1205' : tWin ? '#0d1520' : '#c9a86a';
+        return (
+          <g key={n}>
+            <circle cx={x} cy={y} r={12} fill={fill} stroke="rgba(201,168,106,.55)" />
+            <text x={x} y={y + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill={txt}>{n}</text>
+          </g>
+        );
+      })}
+      <circle cx={C} cy={C} r={22} fill={mine >= 8 || theirs >= 8 ? '#e6b23c' : 'rgba(6,13,26,.7)'} stroke="#e6b23c" strokeWidth="1.5" />
+      <text x={C} y={C + 5} textAnchor="middle" fontSize="16" fontWeight="800" fill={mine >= 8 || theirs >= 8 ? '#1a1205' : '#e6b23c'}>8</text>
+    </svg>
   );
 }
 
@@ -211,6 +201,95 @@ function RuneChip({ r }: { r: RuneOnBoard }) {
       <span className="dot" style={{ background: DOMAIN_COLORS[r.domain] || '#8fa3ba' }} />
       {r.domain}
     </span>
+  );
+}
+
+function MatZone({ label, area, children }: { label: string; area: string; children: React.ReactNode }) {
+  return (
+    <div className={`matzone z-${area}`} data-label={label}>{children}</div>
+  );
+}
+
+function DeckStack({ count, emblem }: { count: number; emblem?: boolean }) {
+  return (
+    <div className="deckstack" title={`${count} cards`}>
+      <div className="back" /><div className="back" /><div className="back" />
+      {emblem && <div className="deck-emblem">◆</div>}
+      <div className="count">{count}</div>
+    </div>
+  );
+}
+
+function PlayerHalf({ p, defs, userId, send, isMyTurn, me }: { p: GamePlayer; defs: Defs; userId: string; send: (m: object) => void; isMyTurn: boolean; me: boolean }) {
+  const legend = p.legendCode ? defs[p.legendCode] : undefined;
+  return (
+    <div className={`matgrid ${me ? 'me' : 'opp'}`}>
+      {me ? (
+        <>
+          <MatZone label="Hero" area="hero">
+            <div className="empty-slot">HERO SLOT</div>
+          </MatZone>
+          <MatZone label="Champion" area="champ">
+            {legend?.imageUrl
+              ? <img className="champ-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
+              : <div className="empty-slot">PICK A LEGEND</div>}
+          </MatZone>
+          <MatZone label="Base" area="base">
+            <div className="miniunits">
+              {p.base.map((u) => <BaseTile key={u.iid} u={u} defs={defs} send={send} bfCount={0} isMyTurn={isMyTurn} />)}
+              {p.base.length === 0 && <span className="empty-hint">empty</span>}
+            </div>
+          </MatZone>
+          <MatZone label="Main Deck" area="maindeck">
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}><DeckStack count={p.mainDeck.length} emblem /></div>
+          </MatZone>
+          <MatZone label="Rune Deck" area="runedeck">
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}><DeckStack count={p.runeDeck.length} /></div>
+          </MatZone>
+          <MatZone label="Runes" area="runes">
+            <div className="runerow">
+              {p.runesBoard.map((r) => <RuneChip key={r.iid} r={r} />)}
+              {p.runesBoard.length === 0 && <span className="empty-hint">channel 2 runes each turn</span>}
+            </div>
+          </MatZone>
+          <MatZone label="Trash" area="trash">
+            <div className="trashstack"><DeckStack count={p.trash.length} /></div>
+          </MatZone>
+        </>
+      ) : (
+        <>
+          <MatZone label="Trash" area="trash">
+            <div className="trashstack"><DeckStack count={p.trash.length} /></div>
+          </MatZone>
+          <MatZone label="Runes" area="runes">
+            <div className="runerow">
+              {p.runesBoard.map((r) => <RuneChip key={r.iid} r={r} />)}
+              {p.runesBoard.length === 0 && <span className="empty-hint">no runes yet</span>}
+            </div>
+          </MatZone>
+          <MatZone label="Rune Deck" area="runedeck">
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}><DeckStack count={p.runeDeck.length} /></div>
+          </MatZone>
+          <MatZone label="Main Deck" area="maindeck">
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}><DeckStack count={p.mainDeck.length} emblem /></div>
+          </MatZone>
+          <MatZone label="Base" area="base">
+            <div className="miniunits">
+              {p.base.map((u) => <CardTile key={u.iid} u={u} def={defs[u.code]} />)}
+              {p.base.length === 0 && <span className="empty-hint">empty</span>}
+            </div>
+          </MatZone>
+          <MatZone label="Champion" area="champ">
+            {legend?.imageUrl
+              ? <img className="champ-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
+              : <div className="empty-slot">PICK A LEGEND</div>}
+          </MatZone>
+          <MatZone label="Hero" area="hero">
+            <div className="empty-slot">HERO SLOT</div>
+          </MatZone>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -243,27 +322,31 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
   const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main';
   const bfNames = game.battlefields.map((b) => b.name);
   return (
-    <div className="board">
-      <ScoreBar game={game} userId={userId} />
-      {opp.map((p) => <PlayerMat key={p.userId} p={p} defs={defs} active={game.activePlayer === p.userId} />)}
-
-      {game.battlefields.map((bf, i) => (
-        <Battlefield key={bf.code + i} idx={i} bf={bf} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
-          controllerName={bf.controllerId ? game.players[bf.controllerId]?.name : null} />
-      ))}
-
+    <div>
+      <TurnStrip game={game} userId={userId} />
+      <div className="playmat">
+        {opp.map((p) => (
+          <div key={p.userId}>
+            <div className="handslip" title={`Hand: ${p.hand.length}`}>
+              {Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <div key={i} className="handback" />)}
+              <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 8, alignSelf: 'center' }}>{p.name}'s hand ×{p.hand.length}</span>
+            </div>
+            <PlayerHalf p={p} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me={false} />
+          </div>
+        ))}
+        <div className="bfstrip">
+          <Battlefield idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            controllerName={game.battlefields[0]?.controllerId ? game.players[game.battlefields[0].controllerId]?.name : null} />
+          <div className="wheelbox"><ScoreWheel game={game} userId={userId} /></div>
+          {game.battlefields[1] && (
+            <Battlefield idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+              controllerName={game.battlefields[1].controllerId ? game.players[game.battlefields[1].controllerId]?.name : null} />
+          )}
+        </div>
+        {me && <PlayerHalf p={me} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me />}
+      </div>
       {me && (
         <>
-          <PlayerMat p={me} defs={defs} isMe active={game.activePlayer === me.userId} />
-          <div>
-            <div className="zonehead">My base — units waiting to deploy ({me.base.length})</div>
-            <div className="handrow">
-              {me.base.map((u) => (
-                <BaseTile key={u.iid} u={u} defs={defs} send={send} bfCount={game.battlefields.length} isMyTurn={isMyTurn} />
-              ))}
-              {me.base.length === 0 && <span className="empty-hint">No units at base.</span>}
-            </div>
-          </div>
           <div>
             <div className="zonehead">My hand ({me.hand.length})</div>
             <div className="handrow">

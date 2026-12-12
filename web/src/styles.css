@@ -182,3 +182,103 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
 
 .zonehead { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 10px 0 6px; }
 .rulesnote { color: var(--muted); font-size: 12px; margin-top: 10px; }
+
+/* ---- Playmat layout (official mat look: navy + gold zones) ---- */
+.playmat {
+  position: relative;
+  background: radial-gradient(120% 90% at 50% 0%, #182c4e 0%, #0e1c33 55%, #091223 100%);
+  border: 1px solid rgba(201, 168, 106, .55);
+  border-radius: 14px;
+  padding: 16px;
+}
+.playmat::before {
+  content: ''; position: absolute; inset: 6px; border-radius: 10px; pointer-events: none;
+  border: 1px dashed rgba(201, 168, 106, .3);
+}
+.matgrid {
+  display: grid;
+  grid-template-columns: 96px 96px 1fr 96px 96px;
+  gap: 8px;
+}
+.matgrid.me {
+  grid-template-areas:
+    'hero champ base base maindeck'
+    'runedeck runes runes trash trash';
+}
+.matgrid.opp {
+  grid-template-areas:
+    'trash runes runes runes runedeck'
+    'maindeck base base champ hero';
+}
+.matzone {
+  position: relative;
+  border: 1px solid rgba(201, 168, 106, .4);
+  border-radius: 8px;
+  min-height: 104px;
+  padding: 10px 8px 8px;
+  background: rgba(6, 13, 26, .45);
+  display: flex; flex-direction: column;
+}
+.matzone::before {
+  content: attr(data-label);
+  position: absolute; top: -7px; left: 10px;
+  font-size: 9px; letter-spacing: 1.4px; text-transform: uppercase;
+  color: #c9a86a; background: #0e1c33; padding: 0 5px;
+}
+.matzone::after {
+  content: ''; position: absolute; inset: 3px; pointer-events: none;
+  border-radius: 5px;
+  background:
+    linear-gradient(#c9a86a, #c9a86a) left 0 top 0 / 10px 1px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) left 0 top 0 / 1px 10px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) right 0 top 0 / 10px 1px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) right 0 top 0 / 1px 10px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) left 0 bottom 0 / 10px 1px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) left 0 bottom 0 / 1px 10px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) right 0 bottom 0 / 10px 1px no-repeat,
+    linear-gradient(#c9a86a, #c9a86a) right 0 bottom 0 / 1px 10px no-repeat;
+  opacity: .8;
+}
+.matzone > * { position: relative; z-index: 1; }
+.z-hero { grid-area: hero; } .z-champ { grid-area: champ; }
+.z-base { grid-area: base; } .z-maindeck { grid-area: maindeck; }
+.z-runedeck { grid-area: runedeck; } .z-runes { grid-area: runes; }
+.z-trash { grid-area: trash; }
+.z-hero .empty-slot {
+  flex: 1; border: 1px dashed rgba(201, 168, 106, .35); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  color: rgba(201, 168, 106, .5); font-size: 10px; letter-spacing: 1px;
+}
+.champ-img { width: 64px; height: 88px; border-radius: 6px; object-fit: cover; object-position: top; border: 1px solid rgba(201, 168, 106, .5); }
+.deckstack { position: relative; width: 64px; height: 88px; margin: 0 auto; }
+.deckstack .back {
+  position: absolute; inset: 0; border-radius: 6px;
+  background: linear-gradient(135deg, #1d2c42, #0d1626);
+  border: 1px solid rgba(201, 168, 106, .4);
+}
+.deckstack .back:nth-child(2) { transform: translate(3px, -3px); opacity: .8; }
+.deckstack .back:nth-child(3) { transform: translate(6px, -6px); opacity: .55; }
+.deckstack .count {
+  position: absolute; bottom: -4px; right: -6px; z-index: 2;
+  background: var(--accent); color: #1a1205; font-weight: 700; font-size: 11px;
+  border-radius: 999px; padding: 1px 7px;
+}
+.deck-emblem {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: rgba(201, 168, 106, .6); font-size: 20px; z-index: 1;
+}
+.trashstack { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; justify-content: center; }
+.miniunits { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+.miniunits .tile { width: 62px; }
+.miniunits .tile-imgwrap, .miniunits .tile-img { width: 56px; height: 78px; }
+.bfstrip { display: grid; grid-template-columns: 1fr 158px 1fr; gap: 8px; align-items: stretch; margin: 8px 0; }
+.wheelbox { display: flex; align-items: center; justify-content: center; background: rgba(6, 13, 26, .45); border: 1px solid rgba(201, 168, 106, .4); border-radius: 8px; padding: 6px; }
+.turnstrip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; margin-bottom: 8px;
+}
+.handslip { display: flex; justify-content: center; gap: 2px; margin-bottom: 6px; }
+@media (max-width: 860px) {
+  .matgrid { grid-template-columns: 72px 72px 1fr 72px 72px; }
+  .bfstrip { grid-template-columns: 1fr; }
+}
