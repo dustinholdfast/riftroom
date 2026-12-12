@@ -106,7 +106,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
           <div>
             <GameView game={game} userId={user.id} send={send} />
           </div>
-          <SidePanel state={state} chatText={chatText} setChatText={setChatText} send={send} />
+          <SidePanel state={state} game={game} chatText={chatText} setChatText={setChatText} send={send} />
         </div>
       ) : (
         <div className="room-grid">
@@ -122,12 +122,13 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   );
 }
 
-function SidePanel({ state, chatText, setChatText, send }: { state: RoomState; chatText: string; setChatText: (s: string) => void; send: (m: object) => void }) {
+function SidePanel({ state, game, chatText, setChatText, send }: { state: RoomState; game?: GameState | null; chatText: string; setChatText: (s: string) => void; send: (m: object) => void }) {
   return (
     <div>
       <div className="card" style={{ padding: 12 }}>
         <h3 style={{ marginTop: 0 }}>Chat &amp; log</h3>
         <div className="chatlog">
+          {game?.log.map((l, i) => <div key={`g${i}`}>{l.text}</div>)}
           {state.log.map((l, i) => <div key={`l${i}`} className="logline">{new Date(l.t).toLocaleTimeString()} — {l.text}</div>)}
           {state.chat.map((c, i) => <div key={`c${i}`}><span className="from">{c.from}: </span>{c.text}</div>)}
         </div>
