@@ -14,15 +14,20 @@ const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', batt
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
 interface GameUnit { iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
-interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean }
+interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface GameState { status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[] }
 interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; set?: string; type: string; energy: number | null; power: number | null; might: number | null; domains: string[]; kw?: Record<string, unknown>; imageUrl?: string }
+type Defs = Record<string, CardRow>;
 let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
   if (!cardsCache) cardsCache = await (await fetch('/cards.json')).json();
   return cardsCache as CardRow[];
 }
+const DOMAIN_COLORS: Record<string, string> = {
+  Calm: '#5aa2e8', Fury: '#d9604f', Body: '#7fb069', Mind: '#9b7ede',
+  Order: '#e0a63c', Chaos: '#d16ba5', Colorless: '#8fa3ba',
+};
 
 export function RoomView({ code, user }: { code: string; user: User }) {
   const [state, setState] = useState<RoomState | null>(null);
@@ -85,9 +90,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         </div>
         <div className="row">
           {!game && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
-          {game && (
-            <button onClick={() => send({ type: 'game_start' })}>Restart game</button>
-          )}
+          {game && <button onClick={() => send({ type: 'game_start' })}>Restart game</button>}
           {game && (
             <button className="primary" onClick={() => send({ type: 'game_end_turn' })}
               disabled={game.status !== 'playing' || game.phase !== 'main' || game.activePlayer !== user.id}>
@@ -144,116 +147,181 @@ const PHASE_LABEL: Record<string, string> = {
   awaken: '1. Awaken', beginning: '2. Beginning (hold scoring)', channel: '3. Channel',
   draw: '4. Draw', main: '5. Main', ending: '6. Ending',
 };
+const VICTORY_SCORE = 8;
+
+function ScoreBar({ game, userId }: { game: GameState; userId: string }) {
+  return (
+    <div className="scorebar">
+      <div className="turnbox">
+        <b>Turn {game.turn}</b> · <span className="phase">{PHASE_LABEL[game.phase] || game.phase}</span>
+      </div>
+      <div className="row" style={{ gap: 18 }}>
+        {Object.values(game.players).map((p) => (
+          <div key={p.userId} className="scoreline" style={{ opacity: game.activePlayer === p.userId ? 1 : 0.55 }}>
+            <span className="pname">{p.name}{p.userId === userId ? ' (you)' : ''}</span>
+            <span className="pips">
+              {Array.from({ length: VICTORY_SCORE }, (_, i) => (
+                <span key={i} className={`pip ${i < p.score ? 'on' : ''}`} />
+              ))}
+            </span>
+            <span className="xp-chip">{p.xp} XP</span>
+          </div>
+        ))}
+      </div>
+      <span className="note">First to {VICTORY_SCORE}</span>
+    </div>
+  );
+}
+
+function PlayerMat({ p, defs, isMe, active }: { p: GamePlayer; defs: Defs; isMe?: boolean; active?: boolean }) {
+  const legend = p.legendCode ? defs[p.legendCode] : undefined;
+  const ready = p.runesBoard.filter((r) => !r.exhausted).length;
+  const ex = p.runesBoard.length - ready;
+  return (
+    <div className={`mat ${isMe ? 'me' : ''}`} style={active ? { boxShadow: '0 0 0 1px var(--accent-2)' } : {}}>
+      {legend?.imageUrl
+        ? <img className="legend-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
+        : <div className="legend-img" />}
+      <div className="mat-info">
+        <div className="mat-name">{p.name}{isMe ? ' (you)' : ''} {active && <span className="badge">acting</span>}</div>
+        <div className="legend-name">{p.legendName || 'no legend chosen'}</div>
+        <div className="mat-stats">
+          <span>Deck {p.mainDeck.length}</span><span>Trash {p.trash.length}</span><span>Base {p.base.length}</span>
+        </div>
+      </div>
+      <div className="runes">
+        <div className="runerow" style={{ justifyContent: 'flex-end' }}>
+          {p.runesBoard.map((r) => <RuneChip key={r.iid} r={r} />)}
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--muted)' }}>runes: {ready} ready / {ex} exhausted</div>
+      </div>
+      {!isMe && (
+        <div className="handbacks" title={`Hand: ${p.hand.length}`}>
+          {Array.from({ length: Math.min(p.hand.length, 8) }, (_, i) => <div key={i} className="handback" />)}
+          <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6, alignSelf: 'center' }}>×{p.hand.length}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RuneChip({ r }: { r: RuneOnBoard }) {
+  return (
+    <span className={`runechip ${r.exhausted ? 'ex' : ''}`} title={`${r.name}${r.exhausted ? ' (exhausted)' : ' (ready)'}`}>
+      <span className="dot" style={{ background: DOMAIN_COLORS[r.domain] || '#8fa3ba' }} />
+      {r.domain}
+    </span>
+  );
+}
 
 function GameView({ game, userId, send }: { game: GameState; userId: string; send: (m: object) => void }) {
+  const [defs, setDefs] = useState<Defs>({});
+  useEffect(() => {
+    loadCards().then((cards) => {
+      const m: Defs = {};
+      for (const c of cards) m[c.code] = c;
+      setDefs(m);
+    });
+  }, []);
+
   if (game.status === 'gameover') {
     const winner = Object.values(game.players).find((p) => p.userId === game.winnerId);
     return (
       <div className="card" style={{ textAlign: 'center', padding: 40 }}>
         <h2>★ {winner?.name ?? 'Someone'} wins with {winner?.score} points!</h2>
-        <p className="note">Start a new game for a rematch.</p>
+        <p className="note">Restart game for a rematch.</p>
         <div className="chatlog" style={{ textAlign: 'left', marginTop: 12 }}>
           {game.log.map((l, i) => <div key={i}>{l.text}</div>)}
         </div>
       </div>
     );
   }
-  if (game.status === 'setup') return <SetupView game={game} userId={userId} send={send} />;
+  if (game.status === 'setup') return <SetupView game={game} userId={userId} send={send} defs={defs} />;
 
   const me = game.players[userId];
   const opp = Object.values(game.players).filter((p) => p.userId !== userId);
   const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main';
+  const bfNames = game.battlefields.map((b) => b.name);
   return (
-    <div>
-      <div className="card" style={{ padding: 12, marginBottom: 10 }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <b>Turn {game.turn}</b> — {PHASE_LABEL[game.phase] || game.phase}
-            {!isMyTurn && <span className="badge">{game.players[game.activePlayer]?.name}'s turn</span>}
-          </div>
-          <div className="row">
-            {Object.values(game.players).map((p) => (
-              <span key={p.userId} className="badge">{p.name}: {p.score} pts · {p.xp} XP</span>
-            ))}
-            <span className="badge">First to 8 wins</span>
-          </div>
-        </div>
-      </div>
+    <div className="board">
+      <ScoreBar game={game} userId={userId} />
+      {opp.map((p) => <PlayerMat key={p.userId} p={p} defs={defs} active={game.activePlayer === p.userId} />)}
 
       {game.battlefields.map((bf, i) => (
-        <BattlefieldBox key={i} idx={i} bf={bf} userId={userId} send={send} isMyTurn={isMyTurn} />
+        <Battlefield key={bf.code + i} idx={i} bf={bf} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+          controllerName={bf.controllerId ? game.players[bf.controllerId]?.name : null} />
       ))}
 
       {me && (
-        <div className="card playerpanel">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>{me.name} (you) — Legend: {me.legendName || 'none chosen'}</h3>
-            <span className="badge">Runes: {me.runesBoard.filter((r) => !r.exhausted).length} ready / {me.runesBoard.filter((r) => r.exhausted).length} exhausted</span>
+        <>
+          <PlayerMat p={me} defs={defs} isMe active={game.activePlayer === me.userId} />
+          <div>
+            <div className="zonehead">My base — units waiting to deploy ({me.base.length})</div>
+            <div className="handrow">
+              {me.base.map((u) => (
+                <BaseTile key={u.iid} u={u} defs={defs} send={send} bfCount={game.battlefields.length} isMyTurn={isMyTurn} />
+              ))}
+              {me.base.length === 0 && <span className="empty-hint">No units at base.</span>}
+            </div>
           </div>
-          <div className="row" style={{ marginBottom: 8 }}>
-            {me.runesBoard.map((r) => (
-              <span key={r.iid} className="badge" style={r.exhausted ? { opacity: 0.45, textDecoration: 'line-through' } : {}}>
-                {r.domain} Rune
-              </span>
-            ))}
-            {me.runesBoard.length === 0 && <span className="note">No runes channeled yet.</span>}
+          <div>
+            <div className="zonehead">My hand ({me.hand.length})</div>
+            <div className="handrow">
+              {me.hand.map((u) => (
+                <HandTile key={u.iid} u={u} def={defs[u.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn} />
+              ))}
+              {me.hand.length === 0 && <span className="empty-hint">No cards in hand.</span>}
+            </div>
           </div>
-          <h4 style={{ margin: '8px 0 4px', color: 'var(--muted)' }}>BASE ({me.base.length})</h4>
-          <div className="cards" style={{ marginBottom: 8 }}>
-            {me.base.map((u) => (
-              <UnitCard key={u.iid} u={u} send={send} bfCount={game.battlefields.length} inBase isMyTurn={isMyTurn} exhausted={u.exhausted} />
-            ))}
-            {me.base.length === 0 && <span className="note">No units at base.</span>}
-          </div>
-          <h4 style={{ margin: '8px 0 4px', color: 'var(--muted)' }}>HAND ({me.hand.length})</h4>
-          <div className="cards">
-            {me.hand.map((u) => <HandCard key={u.iid} u={u} send={send} bfNames={game.battlefields.map((b) => b.name)} isMyTurn={isMyTurn} />)}
-            {me.hand.length === 0 && <span className="note">No cards in hand.</span>}
-          </div>
-        </div>
+        </>
       )}
-      {opp.map((p) => (
-        <div key={p.userId} className="card playerpanel">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>{p.name}</h3>
-            <span className="badge">Hand {p.hand.length} · Runes {p.runesBoard.filter((r) => !r.exhausted).length} ready / {p.runesBoard.filter((r) => r.exhausted).length} ex · Base {p.base.length}</span>
-          </div>
-        </div>
-      ))}
-      <p className="note">
-        Rules implemented: 6-phase turns, hold/conquer scoring (first to 8), rune Energy/Power auto-pay,
+      <p className="rulesnote">
+        Rules implemented: 6-phase turns, hold/conquer scoring (first to {VICTORY_SCORE}), rune Energy/Power auto-pay,
         unit movement, showdowns, combat with Assault/Tank/Shield, Hunt XP. Spells &amp; gear effects come next.
       </p>
     </div>
   );
 }
 
-function SetupView({ game, userId, send }: { game: GameState; userId: string; send: (m: object) => void }) {
+function SetupView({ game, userId, send, defs }: { game: GameState; userId: string; send: (m: object) => void; defs: Defs }) {
   const me = game.players[userId];
   const [legends, setLegends] = useState<CardRow[]>([]);
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => { loadCards().then((c) => setLegends(c.filter((x) => x.type === 'Legend'))); }, []);
-  const matches = legends.filter((l) => l.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+  const matches = legends.filter((l) => (l.fullName || l.name).toLowerCase().includes(q.toLowerCase())).slice(0, 8);
 
   if (!me) return <p className="note">You are not part of this game.</p>;
   return (
-    <div>
+    <div className="board">
       <div className="card">
         <h3>Setup — {me.name}</h3>
         {!me.legendCode && (
           <>
             <p className="note">Pick your Champion Legend (rule 111 — it stays in your Legend Zone all game).</p>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search legends…" style={{ marginBottom: 8 }} />
-            <div className="row">
+            <div className="handrow">
               {matches.map((l) => (
-                <button key={l.code} onClick={() => send({ type: 'game_legend', code: l.code })}>{l.name}</button>
+                <div key={l.code} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_legend', code: l.code })}>
+                  <div className="tile-imgwrap">
+                    <img className="tile-img" src={l.imageUrl || placeholderFor(l)} alt={l.name}
+                      onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(l); }} />
+                  </div>
+                  <span className="uname">{l.name}</span>
+                </div>
               ))}
             </div>
           </>
         )}
-        {me.legendCode && <p><b>Legend:</b> {me.legendName} <span className="badge">locked in</span></p>}
+        {me.legendCode && (
+          <div className="row">
+            {defs[me.legendCode]?.imageUrl
+              ? <img src={defs[me.legendCode].imageUrl} alt={me.legendName || ''} style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }} />
+              : null}
+            <div><b>Legend:</b> {me.legendName} <span className="badge">locked in</span></div>
+          </div>
+        )}
         <p className="note" style={{ marginTop: 12 }}>
           Battlefields for this game (one per player, chosen at random from three offered — rule 114):
           {game.battlefields.map((b) => ` ${b.name}`).join(' · ')}
@@ -261,14 +329,17 @@ function SetupView({ game, userId, send }: { game: GameState; userId: string; se
       </div>
       <div className="card">
         <h3>Opening hand — mulligan up to two (rule 118)</h3>
-        <div className="cards">
+        <div className="handrow">
           {me.hand.map((u) => (
-            <img key={u.iid}
-              className="cardimg"
-              style={picked.includes(u.iid) ? { outline: '2px solid var(--danger)' } : {}}
-              src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
-              onClick={() => setPicked((p) => p.includes(u.iid) ? p.filter((x) => x !== u.iid) : p.length < 2 ? [...p, u.iid] : p)}
-              onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
+            <div key={u.iid} className="tile" style={{ cursor: 'pointer' }}
+              onClick={() => setPicked((p) => p.includes(u.iid) ? p.filter((x) => x !== u.iid) : p.length < 2 ? [...p, u.iid] : p)}>
+              <div className="tile-imgwrap">
+                <img className="tile-img" style={picked.includes(u.iid) ? { outline: '2px solid var(--danger)' } : {}}
+                  src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
+                  onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
+              </div>
+              <span className="uname">{u.name}</span>
+            </div>
           ))}
         </div>
         <div className="row" style={{ marginTop: 10 }}>
@@ -292,42 +363,66 @@ function SetupView({ game, userId, send }: { game: GameState; userId: string; se
   );
 }
 
-function BattlefieldBox({ idx, bf, userId, send, isMyTurn }: { idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean }) {
+function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName }: {
+  idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
+}) {
+  const mine = bf.controllerId === userId;
+  const theirs = !!bf.controllerId && !mine;
   return (
-    <div className="card playerpanel">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3 style={{ color: bf.controllerId ? 'var(--accent)' : 'var(--muted)' }}>
-          {bf.name} {bf.controllerId && <span className="badge">controlled</span>}
-        </h3>
-        <span className="note">Battlefield {idx + 1}</span>
+    <div className={`bf ${mine ? 'mine' : ''} ${theirs ? 'theirs' : ''}`}>
+      <div className="bf-banner" style={bf.imageUrl ? { backgroundImage: `url(${bf.imageUrl})` } : {}}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div>
+            <div className="bf-name">{bf.name}</div>
+            <div className="bf-ctrl">
+              {controllerName ? <>controlled by <span className="who">{controllerName}</span>{mine ? ' (you)' : ''}</> : <span className="free">uncontrolled — first unit here takes it</span>}
+            </div>
+          </div>
+          <span className="badge">Battlefield {idx + 1}</span>
+        </div>
       </div>
-      <div className="cards">
+      <div className="bf-units">
         {bf.units.map((u) => (
-          <div key={u.iid} style={{ textAlign: 'center' }}>
-            <UnitCard u={u} send={send} bfCount={0} isMyTurn={isMyTurn} exhausted={u.exhausted} />
+          <div key={u.iid} className="tile">
+            <CardTile u={u} def={defs[u.code]} />
             {u.ownerId === userId && isMyTurn && !u.exhausted && (
-              <button style={{ fontSize: 10, padding: '2px 6px', marginTop: 2 }}
-                onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>
+              <div className="tilebtns">
+                <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>
+              </div>
             )}
           </div>
         ))}
-        {bf.units.length === 0 && <span className="note">Empty — move a unit here to conquer it.</span>}
+        {bf.units.length === 0 && <span className="empty-hint">Empty — a unit arriving here triggers a showdown to take control.</span>}
       </div>
     </div>
   );
 }
 
-function UnitCard({ u, send, bfCount, inBase, isMyTurn, exhausted }: { u: GameUnit; send: (m: object) => void; bfCount: number; inBase?: boolean; isMyTurn: boolean; exhausted: boolean }) {
+function CardTile({ u, def }: { u: GameUnit; def?: CardRow }) {
+  const cls = `tile-img ${u.exhausted ? 'ex' : ''}`.trim();
   return (
-    <div style={{ textAlign: 'center', marginRight: 4 }}>
-      <img className={`cardimg ${exhausted ? 'facedown' : ''}`} src={u.imageUrl || placeholderFor(u)}
-        title={u.damage > 0 ? `${u.name} (${u.damage} dmg)` : u.name} alt={u.name}
+    <div className="tile-imgwrap">
+      <img className={cls}
+        src={u.imageUrl || placeholderFor(u)}
+        title={`${u.name}${u.exhausted ? ' — exhausted' : ''}${u.stunned ? ' — stunned' : ''}${def ? ` · ${def.energy ?? '?'}⚡ / ${def.might ?? '?'} might${def.kw && Object.keys(def.kw).length ? ' · ' + Object.keys(def.kw).join(', ') : ''}` : ''}`}
+        alt={u.name}
         onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
-      {inBase && isMyTurn && !exhausted && bfCount > 0 && (
-        <div>
+      {def && def.energy != null && <span className="stat energy" title="Energy cost">{def.energy}</span>}
+      {def && def.might != null && <span className="stat might" title="Might">{def.might}</span>}
+      {u.damage > 0 && <span className="stat dmg" title="Damage marked">{u.damage}</span>}
+    </div>
+  );
+}
+
+function BaseTile({ u, defs, send, bfCount, isMyTurn }: { u: GameUnit; defs: Defs; send: (m: object) => void; bfCount: number; isMyTurn: boolean }) {
+  return (
+    <div className="tile">
+      <CardTile u={u} def={defs[u.code]} />
+      <span className="uname">{u.name}</span>
+      {isMyTurn && !u.exhausted && bfCount > 0 && (
+        <div className="tilebtns">
           {Array.from({ length: bfCount }, (_, i) => (
-            <button key={i} style={{ fontSize: 10, padding: '2px 6px', marginTop: 2 }}
-              onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: i })}>→ BF{i + 1}</button>
+            <button key={i} onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: i })}>→ BF{i + 1}</button>
           ))}
         </div>
       )}
@@ -335,21 +430,29 @@ function UnitCard({ u, send, bfCount, inBase, isMyTurn, exhausted }: { u: GameUn
   );
 }
 
-function HandCard({ u, send, bfNames, isMyTurn }: { u: GameUnit; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean }) {
+function HandTile({ u, def, send, bfNames, isMyTurn }: { u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean }) {
   const [open, setOpen] = useState(false);
+  const isUnit = def?.type === 'Unit';
+  const powerLabel = def?.power ? ` + ${def.power} ${def.domains.filter((d) => d !== 'Colorless').join('/') || 'Power'}` : '';
+  const cost = def ? `${def.energy ?? 0} energy${powerLabel}` : '';
   return (
-    <div style={{ textAlign: 'center' }}>
-      <img className="cardimg" src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
-        onClick={() => setOpen(!open)}
-        onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
+    <div className="handtile">
+      <div className="tile-imgwrap" style={{ cursor: isMyTurn ? 'pointer' : 'default' }} onClick={() => setOpen(!open)}>
+        <img className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
+          title={def ? `${def.fullName || def.name}${def.type !== 'Unit' ? ` (${def.type})` : ''} · cost ${cost}` : u.name} alt={u.name}
+          onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
+        {def && def.energy != null && <span className="stat energy">{def.energy}</span>}
+        {def && def.type === 'Unit' && def.might != null && <span className="stat might">{def.might}</span>}
+      </div>
+      <span className="uname">{u.name}</span>
+      <span className="typechip">{def?.type || ''}{cost ? ` · ${cost}` : ''}</span>
       {open && isMyTurn && (
-        <div>
-          <button style={{ fontSize: 10, padding: '2px 6px' }} onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>Play → Base</button>
+        <div className="menu">
+          <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>→ My base</button>
           {bfNames.map((n, i) => (
-            <button key={i} style={{ fontSize: 10, padding: '2px 6px' }} onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: i }); setOpen(false); }}>
-              → BF{i + 1}
-            </button>
+            <button key={i} onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: i }); setOpen(false); }}>→ {n.length > 14 ? `BF${i + 1}` : n}</button>
           ))}
+          {!isUnit && <span className="note" style={{ fontSize: 9 }}>spells soon</span>}
         </div>
       )}
     </div>

@@ -93,3 +93,92 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
 .badge { display: inline-block; background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
 .decklist { font-size: 13px; max-height: 200px; overflow-y: auto; color: var(--muted); }
 .decklist b { color: var(--text); }
+
+/* ---- Game board graphics ---- */
+.board { display: flex; flex-direction: column; gap: 12px; }
+.scorebar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px;
+}
+.scorebar .turnbox { font-size: 14px; }
+.scorebar .phase { color: var(--accent-2); font-weight: 600; }
+.scoreline { display: flex; align-items: center; gap: 8px; }
+.scoreline .pname { font-weight: 600; font-size: 13px; }
+.pips { display: flex; gap: 3px; }
+.pip { width: 10px; height: 10px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--border); }
+.pip.on { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 6px rgba(230,178,60,.5); }
+.xp-chip { color: var(--accent-2); font-size: 12px; }
+
+.mat {
+  display: flex; gap: 14px; align-items: center;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+}
+.mat.me { border-color: var(--accent); }
+.mat .legend-img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; border: 1px solid var(--border); }
+.mat .mat-info { flex: 1; min-width: 0; }
+.mat .mat-name { font-weight: 700; font-size: 14px; }
+.mat .legend-name { color: var(--accent); font-size: 12px; }
+.mat .mat-stats { display: flex; gap: 10px; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.mat .runes { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.handbacks { display: flex; }
+.handback { width: 26px; height: 36px; border-radius: 4px; background: linear-gradient(135deg, #1d2c42, #101a28); border: 1px solid var(--border); margin-left: -8px; }
+.handback:first-child { margin-left: 0; }
+
+.bf {
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--panel);
+  border-width: 2px;
+}
+.bf.mine { border-color: var(--accent); }
+.bf.theirs { border-color: #b3554d; }
+.bf-banner {
+  position: relative; padding: 12px 16px; background-size: cover; background-position: center;
+}
+.bf-banner::after {
+  content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(13,21,32,.94) 0%, rgba(13,21,32,.55) 60%, rgba(13,21,32,.25) 100%);
+}
+.bf-banner > * { position: relative; z-index: 1; }
+.bf-name { font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px #000; }
+.bf-ctrl { font-size: 12px; }
+.bf-ctrl .who { color: var(--accent); font-weight: 700; }
+.bf-ctrl .free { color: var(--muted); }
+.bf-units {
+  display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px; min-height: 120px; align-items: flex-start;
+}
+.empty-hint { color: var(--muted); font-style: italic; font-size: 13px; align-self: center; }
+
+.tile { display: flex; flex-direction: column; align-items: center; width: 84px; }
+.tile-imgwrap { position: relative; width: 72px; height: 100px; }
+.tile-img {
+  width: 72px; height: 100px; border-radius: 6px; object-fit: cover; object-position: top;
+  border: 1px solid var(--border); background: #0a111b; display: block;
+}
+.tile.ex .tile-img { transform: rotate(90deg) scale(.82); filter: brightness(.75); }
+.tile.stun .tile-img { filter: grayscale(1) brightness(.6); }
+.tile .stat {
+  position: absolute; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; color: #10161f; border: 1px solid rgba(0,0,0,.4);
+}
+.stat.energy { top: -6px; left: -6px; background: #6ea8fe; }
+.stat.might { bottom: -6px; right: -6px; background: #8fce6e; }
+.stat.dmg { bottom: -6px; left: -6px; background: #e0665a; color: #fff; }
+.tile .uname { font-size: 10px; color: var(--muted); margin-top: 6px; text-align: center; line-height: 1.15; max-width: 84px; }
+.tile .tilebtns { display: flex; gap: 3px; margin-top: 3px; }
+.tilebtns button { font-size: 10px; padding: 2px 6px; }
+
+.runechip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+}
+.runechip .dot { width: 9px; height: 9px; border-radius: 50%; }
+.runechip.ex { opacity: .4; text-decoration: line-through; }
+.runerow { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.handrow { display: flex; flex-wrap: wrap; gap: 10px; }
+.handtile { display: flex; flex-direction: column; align-items: center; width: 84px; }
+.handtile .tile-img { height: 112px; }
+.handtile .menu { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; align-items: stretch; }
+.handtile .menu button { font-size: 10px; padding: 3px 6px; white-space: nowrap; }
+.typechip { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 3px; }
+
+.zonehead { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 10px 0 6px; }
+.rulesnote { color: var(--muted); font-size: 12px; margin-top: 10px; }
