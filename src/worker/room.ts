@@ -8,6 +8,7 @@ export interface CardInstance {
   faceDown?: boolean;
 }
 import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
+import { BOT_ID, BOT_NAME, botDeckCards, botStep } from './bot';
 
 export interface Zone { cards: CardInstance[] }
 
@@ -15,6 +16,7 @@ export interface PlayerState {
   id: string;
   name: string;
   online: boolean;
+  isBot?: boolean;
   deck: Zone;
   hand: Zone;
   battlefield: Zone;
@@ -310,67 +312,83 @@ export class RoomDO implements DurableObject {
       case 'game_start': {
         // Always rebuilds the table (acts as reset) with every connected player who has a deck.
         await this.load();
-        const players = [...this.socketsMapUsernames()].filter((p) => (this.decks.get(p.userId) || []).length > 0);
+        const players = [...this.gamePlayers()];
         if (!players.length) { ws.send(JSON.stringify({ type: 'error', message: 'Connect with a deck first (select one in the lobby).' })); break; }
-        const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
-        this.game = buildGame(players.map((p) => ({ userId: p.userId, name: p.name, deckCards: deckFor(p.userId) })));
-        this.log(`Game started with ${players.length} player(s): ${players.map((p) => p.name).join(' vs ')}. Pick a Legend, mulligan, then ready up.`);
-        this.broadcastGame();
+        this.startGame(players);
+        break;
+      }
+      case 'game_add_bot': {
+        await this.load();
+        if (!s) break;
+        if (this.game?.status === 'playing') { this.replyErr(ws, 'Finish the current game first (or restart it) to add a bot.'); break; }
+        if (s.players[BOT_ID]) { this.replyErr(ws, 'Riftbot is already in this room.'); break; }
+        s.players[BOT_ID] = {
+          id: BOT_ID, name: BOT_NAME, online: true, isBot: true,
+          deck: { cards: botDeckCards().map((c) => ({ iid: crypto.randomUUID(), ...c })) },
+          hand: { cards: [] }, battlefield: { cards: [] }, trash: { cards: [] }, resources: { cards: [] }, legend: { cards: [] },
+        };
+        this.decks.set(BOT_ID, botDeckCards());
+        this.pushLog(`${BOT_NAME} joins as a bot opponent.`);
+        this.broadcast(this.snapshot());
+        // One click: seed the bot into a fresh game immediately.
+        const seats = this.gamePlayers();
+        if (seats.length < 2) { this.replyErr(ws, 'Select a deck in the lobby first — the bot needs an opponent.'); break; }
+        this.startGame(seats);
         break;
       }
       case 'game_legend': {
         const err = this.game && setLegend(this.game, userId, String(msg.code || ''));
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_champion': {
         const err = this.game && takeChampion(this.game, userId, String(msg.code || ''));
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_mulligan': {
         const err = this.game && takeMulligan(this.game, userId, (Array.isArray(msg.iids) ? msg.iids : []).map(String));
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_ready': {
         const err = this.game && readyUp(this.game, userId);
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_play': {
         const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null);
         if (this.game) this.game.log.push({ t: Date.now(), text: `[debug] play ${String(msg.iid || '').slice(0, 8)} bf=${msg.bfIdx} -> ${err ?? 'ok'}` });
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_pass': {
         const err = this.game && passPriority(this.game, userId);
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_legend_ability': {
         const err = this.game && legendAbility(this.game, userId, msg.targetIid ? String(msg.targetIid) : null, msg.discardIid ? String(msg.discardIid) : null);
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_move': {
         const err = this.game && moveUnit(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx));
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       case 'game_end_turn': {
         const err = this.game && endTurn(this.game, userId);
         this.replyErr(ws, err);
-        if (!err) this.broadcastGame();
+        if (!err) this.commitGame();
         break;
       }
       default:
@@ -378,7 +396,7 @@ export class RoomDO implements DurableObject {
     }
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
-      if (this.game) { this.game.log.push({ t: Date.now(), text: `[do-error] ${msg.type}: ${text}` }); this.broadcastGame(); }
+      if (this.game) { this.game.log.push({ t: Date.now(), text: `[do-error] ${msg.type}: ${text}` }); this.commitGame(); }
       try { ws.send(JSON.stringify({ type: 'error', message: text })); } catch { /* ignore */ }
     }
     await this.save();
@@ -406,6 +424,33 @@ export class RoomDO implements DurableObject {
   }
   private broadcastGame(): void {
     if (this.game) this.broadcast({ type: 'game', game: this.game });
+  }
+
+  /** Everyone who can sit at the Riftbound table: connected humans with a deck + bots in the roster. */
+  private gamePlayers(): { userId: string; name: string }[] {
+    const humans = this.socketsMapUsernames().filter((p) => (this.decks.get(p.userId) || []).length > 0);
+    const bots = Object.values(this.state?.players || {})
+      .filter((p) => p.isBot)
+      .map((p) => ({ userId: p.id, name: p.name }));
+    return [...humans, ...bots];
+  }
+
+  /** Rebuild the table (also acts as reset) and seed the bot's setup moves. */
+  private startGame(players: { userId: string; name: string }[]): void {
+    const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
+    this.game = buildGame(players.map((p) => ({ userId: p.userId, name: p.name, deckCards: deckFor(p.userId) })));
+    this.log(`Game started with ${players.length} player(s): ${players.map((p) => p.name).join(' vs ')}. Pick a Legend, mulligan, then ready up.`);
+    this.commitGame();
+  }
+
+  /** Let the bot catch up (one action per loop) before pushing the final state to clients. */
+  private commitGame(): void {
+    if (this.game) {
+      for (let i = 0; i < 15; i++) {
+        if (!botStep(this.game)) break;
+      }
+    }
+    this.broadcastGame();
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {

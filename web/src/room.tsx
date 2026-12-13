@@ -5,7 +5,7 @@ import { api, roomWsUrl } from './api';
 // ---- Room/tabletop state (freeform mode) ----
 interface CardInstance { iid: string; code: string; name: string; imageUrl?: string; faceDown?: boolean }
 interface Zone { cards: CardInstance[] }
-interface PlayerState { id: string; name: string; online: boolean; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
+interface PlayerState { id: string; name: string; online: boolean; isBot?: boolean; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
 interface RoomState { code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
 type ZoneName = 'deck' | 'hand' | 'battlefield' | 'trash' | 'resources' | 'legend';
 const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 'legend'];
@@ -107,6 +107,9 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         </div>
         <div className="row">
           {!game && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
+          {(!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
+            <button className="primary" onClick={() => send({ type: 'game_add_bot' })}>⚔ Play vs bot</button>
+          )}
           {game && <button onClick={() => send({ type: 'game_start' })}>Restart game</button>}
           {game && (
             <button className="primary" onClick={() => send({ type: 'game_end_turn' })}
