@@ -63,11 +63,17 @@ export class RoomDO implements DurableObject {
         for (const p of Object.values(this.game.players)) {
           p.championZone = p.championZone || [];
           p.base = p.base || [];
+          p.legendExhausted = p.legendExhausted || false;
           for (const arr of [p.base, p.hand, p.championZone, p.trash, p.mainDeck]) {
-            (arr || []).forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; });
+            (arr || []).forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; u.tankT = u.tankT || false; u.assaultT = u.assaultT || 0; u.cantMove = u.cantMove || false; });
           }
         }
-        for (const bf of this.game.battlefields) bf.units.forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; });
+        for (const bf of this.game.battlefields) bf.units.forEach((u) => { u.buffT = u.buffT || 0; u.shieldT = u.shieldT || 0; u.tankT = u.tankT || false; u.assaultT = u.assaultT || 0; u.cantMove = u.cantMove || false; });
+        // Games stored before the Chain/showdown milestone lack these fields.
+        this.game.chain = this.game.chain || [];
+        this.game.awaiting = this.game.awaiting || [];
+        this.game.showdown = this.game.showdown || null;
+        this.game.spellsPlayed = this.game.spellsPlayed || {};
       }
       const decks = (await this.storage.get('decks')) as [string, { code: string; name: string; imageUrl?: string }[]][] | undefined;
       this.decks = new Map(decks || []);

@@ -65,8 +65,23 @@ export function RoomView({ code, user }: { code: string; user: User }) {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
-          if (msg.type === 'state') { setState(msg.state); if (msg.game !== undefined) setGame(msg.game); }
-          else if (msg.type === 'game') setGame(msg.game);
+          const norm = (g: any) => {
+            // Games persisted before the Chain/showdown update lack these fields —
+            // fill defaults so the game view renders instead of crashing.
+            if (!g || typeof g !== 'object') return g;
+            g.chain = g.chain || [];
+            g.awaiting = g.awaiting || [];
+            g.showdown = g.showdown || null;
+            g.spellsPlayed = g.spellsPlayed || {};
+            for (const p of Object.values(g.players || {})) {
+              (p as any).legendExhausted = (p as any).legendExhausted || false;
+              (p as any).base = (p as any).base || [];
+              (p as any).hand = (p as any).hand || [];
+            }
+            return g;
+          };
+          if (msg.type === 'state') { setState(msg.state); if (msg.game !== undefined) setGame(norm(msg.game)); }
+          else if (msg.type === 'game') setGame(norm(msg.game));
           else if (msg.type === 'error') { setError(msg.message); setTimeout(() => setError(''), 6000); }
         } catch { /* ignore */ }
       };
