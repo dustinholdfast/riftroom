@@ -244,6 +244,8 @@ export function beginTurn(s: GameState): void {
 
 export function endTurn(s: GameState, userId: string): string | null {
   if (s.status !== 'playing' || s.phase !== 'main' || s.activePlayer !== userId) return 'Not your turn.';
+  if (s.chain.length > 0) return 'The Chain must resolve before the turn can end — everyone passes Priority first.';
+  if (s.showdown) return 'The showdown must resolve before the turn can end — pass Focus first.';
   // Ending Phase: every unit on the board heals, rune pools empty, pass turn.
   // (Runes do NOT ready here — they ready in the controller's own Awaken Phase.)
   // Temporary spell effects expire: buffs, granted Shield and Stun end.
@@ -572,7 +574,7 @@ export function playCard(s: GameState, userId: string, iid: string, bfIdx: numbe
       const bf = s.battlefields[bfIdx];
       const enemyThere = bf.units.some((u) => u.ownerId !== userId);
       bf.units.push(card);
-      const needsShowdown = bf.controllerId !== userId || enemyThere;
+      const needsShowdown = enemyThere || (!!bf.controllerId && bf.controllerId !== userId);
       if (window === 'showdown' && s.showdown) {
         // Joining the pending showdown/combat — no new showdown opens.
         log(s, `${p.name} plays ${def.name} to ${bf.name}.`);
@@ -650,10 +652,13 @@ export function playCard(s: GameState, userId: string, iid: string, bfIdx: numbe
 const otherPlayer = (s: GameState, id: string): string =>
   Object.keys(s.players).find((x) => x !== id) || id;
 
-/** Priority pass: when everyone has passed in a row, the newest Chain item resolves (LIFO). */
+/** Priority pass: everyone passing in a row resolves the newest Chain item (LIFO);
+ *  in a showdown with no Chain, passing moves Focus to the other player. */
 export function passPriority(s: GameState, userId: string): string | null {
-  if (!s.awaiting.includes(userId)) return 'You are not waiting to act.';
-  s.awaiting = s.awaiting.filter((x) => x !== userId);
+  const inAwaiting = s.awaiting.includes(userId);
+  const isFocus = !!s.showdown && s.showdown.focusId === userId && s.chain.length === 0;
+  if (!inAwaiting && !isFocus) return 'You are not waiting to act.';
+  if (inAwaiting) s.awaiting = s.awaiting.filter((x) => x !== userId);
   if (s.awaiting.length > 0) return null;
   if (s.chain.length > 0) {
     const item = s.chain[s.chain.length - 1];

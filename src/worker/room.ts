@@ -206,6 +206,7 @@ export class RoomDO implements DurableObject {
       return true;
     };
 
+    try {
     switch (msg.type) {
       case 'chat_send': {
         const text = String(msg.text || '').slice(0, 300).trim();
@@ -337,6 +338,7 @@ export class RoomDO implements DurableObject {
       }
       case 'game_play': {
         const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null);
+        if (this.game) this.game.log.push({ t: Date.now(), text: `[debug] play ${String(msg.iid || '').slice(0, 8)} bf=${msg.bfIdx} -> ${err ?? 'ok'}` });
         this.replyErr(ws, err);
         if (!err) this.broadcastGame();
         break;
@@ -367,6 +369,11 @@ export class RoomDO implements DurableObject {
       }
       default:
         break;
+    }
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e);
+      if (this.game) { this.game.log.push({ t: Date.now(), text: `[do-error] ${msg.type}: ${text}` }); this.broadcastGame(); }
+      try { ws.send(JSON.stringify({ type: 'error', message: text })); } catch { /* ignore */ }
     }
     await this.save();
   }
