@@ -553,8 +553,9 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
       )}
       <p className="rulesnote">
         Rules implemented: 6-phase turns, hold/conquer scoring (first to {VICTORY_SCORE}), rune Energy/Power auto-pay,
-        unit movement, showdowns, combat with Assault/Tank/Shield, Hunt XP, {43} castable spells (damage, kill, buffs,
-        Shield, Stun, bounce, draw, XP) and gear placement. Legend abilities come next.
+        unit movement, interactive showdowns with Focus, combat with Assault/Tank/Shield, the LIFO Chain with [Reaction]
+        cards and counters, legend activated abilities, Hunt XP, ~90 castable spells and gear placement.
+        Play against Riftbot or a friend.
       </p>
     </div>
   );
