@@ -7,7 +7,7 @@ export interface CardInstance {
   imageUrl?: string;
   faceDown?: boolean;
 }
-import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, type GameState } from './game';
+import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
 
 export interface Zone { cards: CardInstance[] }
 
@@ -336,7 +336,19 @@ export class RoomDO implements DurableObject {
         break;
       }
       case 'game_play': {
-        const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null);
+        const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null);
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_pass': {
+        const err = this.game && passPriority(this.game, userId);
+        this.replyErr(ws, err);
+        if (!err) this.broadcastGame();
+        break;
+      }
+      case 'game_legend_ability': {
+        const err = this.game && legendAbility(this.game, userId, msg.targetIid ? String(msg.targetIid) : null, msg.discardIid ? String(msg.discardIid) : null);
         this.replyErr(ws, err);
         if (!err) this.broadcastGame();
         break;

@@ -286,3 +286,6 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
 .stat.buff { top: -6px; right: -6px; background: #e6b23c; }
 .tile.targetable { cursor: pointer; }
 .bf.dropready, .miniunits.dropready { outline: 2px dashed var(--accent-2); }
+
+.stat.xp { top: -6px; right: -6px; background: #7fd4c1; }
+.handtile.targetable .tile-imgwrap { outline: 2px dashed var(--accent-2); }
