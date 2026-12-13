@@ -544,6 +544,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
               <HandTile key={u.iid} u={u} def={defs[u.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn} canPlay={canOpenHand} spellWindowOk={spellWindowOk(defs[u.code])}
                 onStartTarget={(iid, def) => setTargeting({ iid, spellCode: def.code, stageIdx: 0, collected: {} })}
                 onHandCardClick={onHandCardClick}
+                discardPick={!!targeting && stage?.k === 'discard'}
                 onDragStart={() => setDragging({ kind: 'play', iid: u.iid })} />
             ))}
             {me.hand.length === 0 && <span className="empty-hint">No cards in hand.</span>}
@@ -769,9 +770,9 @@ function BaseTile({ u, defs, send, bfCount, isMyTurn, draggable, onDragStart }: 
   );
 }
 
-function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, onStartTarget, onHandCardClick, onDragStart }: {
+function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, discardPick, onStartTarget, onHandCardClick, onDragStart }: {
   u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean; canPlay?: boolean;
-  spellWindowOk?: boolean; onStartTarget?: (iid: string, def: CardRow, forLegend?: boolean) => void; onHandCardClick?: (u: GameUnit) => void; onDragStart?: () => void;
+  spellWindowOk?: boolean; discardPick?: boolean; onStartTarget?: (iid: string, def: CardRow, forLegend?: boolean) => void; onHandCardClick?: (u: GameUnit) => void; onDragStart?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const isUnit = def?.type === 'Unit';
@@ -780,11 +781,11 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, onS
   const castable = def?.type === 'Spell' && !!def.fx?.length && spellWindowOk !== false;
   const openNow = open && canPlay;
   return (
-    <div className={`handtile ${onHandCardClick && openNow ? 'targetable' : ''}`}
+    <div className={`handtile ${discardPick ? 'targetable' : ''}`}
       draggable={!!(isMyTurn && isUnit)}
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
       <div className="tile-imgwrap" style={{ cursor: canPlay ? 'pointer' : 'default' }}
-        onClick={() => { if (onHandCardClick) { onHandCardClick(u); setOpen(false); } else setOpen(!open); }}>
+        onClick={() => { if (discardPick) { onHandCardClick?.(u); } else setOpen(!open); }}>
         <img className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
           title={def ? `${def.fullName || def.name}${def.type !== 'Unit' ? ` (${def.type})` : ''} · cost ${cost}${def.ability ? ' — ' + def.ability.slice(0, 160) : ''}` : u.name} alt={u.name}
           onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
