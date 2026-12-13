@@ -488,6 +488,8 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
     onDragStart: (d: { kind: 'move' | 'play'; iid: string }) => setDragging(d),
     baseDrop: dropOn(null),
   };
+  const onStartTarget = (iid: string, def: CardRow, forLegend?: boolean) =>
+    setTargeting({ iid, spellCode: def.code, forLegend, stageIdx: 0, collected: {} });
   const isTargetable = (u: GameUnit) => (stage?.k === 'addCost' || stage?.k === 'unit') && unitOk(u);
   const needsBf = stage?.k === 'bf';
 
