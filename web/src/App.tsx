@@ -66,7 +66,7 @@ export function App() {
         : <Lobby user={user} onEnterRoom={(code) => go(`room/${code}`)} />)}
       {route.page === 'room' && (loading ? <p className="wrap">Loading…</p> : !user
         ? <SignIn onSignedIn={(u) => { setUser(u); go(`room/${route.code}`); }} error={signError} setError={setSignError} />
-        : <RoomView code={route.code} user={user} />)}
+        : <RoomView key={route.code} code={route.code} user={user} />)}
 
       <footer>
         Riftroom is an unofficial fan-made simulator. Riftbound and League of Legends are owned by Riot Games.

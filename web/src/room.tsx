@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User, Deck, DeckCard } from './api';
 import { api, roomWsUrl } from './api';
+import {remember,rivals} from './Directory';
 
 // ---- Room/tabletop state (freeform mode) ----
 interface CardInstance { iid: string; code: string; name: string; imageUrl?: string; faceDown?: boolean }
 interface Zone { cards: CardInstance[] }
 interface PlayerState { id: string; name: string; online: boolean; isBot?: boolean; botLevel?: string; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
-interface RoomState { code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
+interface RoomState { publicRoom?:boolean; code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
 type ZoneName = 'deck' | 'hand' | 'battlefield' | 'trash' | 'resources' | 'legend';
 const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 'legend'];
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
@@ -35,6 +36,15 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   const [state, setState] = useState<RoomState | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [closed,setClosed] = useState(false);
+  const [invite,setInvite] = useState('');
+  const [presence,setPresence]=useState<Record<string,boolean>>({});
+  const link=location.origin+'/#room/'+code;
+  useEffect(()=>{
+    if(!connected || !state?.publicRoom || state.hostId!==user.id)return;
+    const timer=window.setInterval(()=>send({type:'listing_refresh'}),30000);
+    return ()=>clearInterval(timer);
+  },[connected,state?.publicRoom,state?.hostId,user.id]);
   const [chatText, setChatText] = useState('');
   const [botLevel, setBotLevel] = useState<'easy' | 'normal' | 'hard'>('normal');
   const [error, setError] = useState('');
@@ -82,20 +92,31 @@ export function RoomView({ code, user }: { code: string; user: User }) {
             return g;
           };
           if (msg.type === 'state') { setState(msg.state); if (msg.game !== undefined) setGame(norm(msg.game)); }
+          else if (msg.type === 'chat_sync') setState(s=>s?{...s,chat:msg.chat}:s);
+          else if (msg.type === 'presence_snapshot') setPresence(Object.fromEntries(msg.players.map((p:PlayerState)=>[p.id,p.online])));
           else if (msg.type === 'game') setGame(norm(msg.game));
           else if (msg.type === 'error') { setError(msg.message); setTimeout(() => setError(''), 6000); }
         } catch { /* ignore */ }
       };
-      ws.onclose = () => setConnected(false);
+      ws.onclose = () => {if(!cancelled){setConnected(false);setClosed(true)}};
       ws.onerror = () => setConnected(false);
     })();
     return () => { cancelled = true; ws?.close(); };
   }, [code, user.name]);
 
-  const players = useMemo(() => (state ? Object.values(state.players) : []), [state]);
+  const players = useMemo(() => (state ? Object.values(state.players).map(p=>({...p,online:p.isBot || (presence[p.id] ?? p.online)})) : []), [state,presence]);
+  useEffect(()=>{
+    const previous=rivals(user.id);
+    const recent=players.filter(p=>!p.isBot && p.id!==user.id && p.online).map(p=>({
+      id:p.id,name:p.name,code,favorite:previous.find(x=>x.id===p.id)?.favorite
+    }));
+    if(recent.length)remember(user.id,[...recent,...previous.filter(p=>!recent.some(x=>x.id===p.id))]
+      .filter((p,i)=>p.favorite || i<12));
+  },[players,user.id,code]);
   const me = players.find((p) => p.id === user.id);
   const others = players.filter((p) => p.id !== user.id);
 
+  if (closed) return <p className="wrap">Connection closed. The room may be full or unavailable. <button onClick={()=>location.reload()}>Reconnect</button> <a href="#lobby">Back to lobby</a></p>;
   if (!state) return <p className="wrap">{connected ? 'Loading room…' : 'Connecting to room…'}</p>;
 
   return (
@@ -104,11 +125,17 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         <div className="row">
           <h2 style={{ margin: 0 }}>Room</h2>
           <span className="roomcode">{code}</span>
+          <span className="badge">{state.publicRoom?'Public 1v1':'Private'}</span>
+          <button onClick={async()=>{
+            try{await navigator.clipboard.writeText(link);setInvite('Copied');setTimeout(()=>setInvite(''),2500)}
+            catch{setInvite(link)}
+          }}>Copy invite link</button>
+          <span role="status">{invite}</span>
           <span className="badge">{connected ? '● connected' : '○ reconnecting…'}</span>
         </div>
         <div className="row">
-          {!game && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
-          {(!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
+          {!game && (!state.publicRoom || state.hostId===user.id) && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
+          {!state.publicRoom && (!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
             <span className="row" style={{ gap: 6 }}>
               <select className="input" style={{ width: 120, padding: '6px 8px' }} value={botLevel} onChange={(e) => setBotLevel(e.target.value as 'easy' | 'normal' | 'hard')}>
                 <option value="easy">Easy bot</option>
@@ -118,7 +145,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
               <button className="primary" onClick={() => send({ type: 'game_add_bot', level: botLevel })}>⚔ Play vs bot</button>
             </span>
           )}
-          {game && <button onClick={() => send({ type: 'game_start' })}>Restart game</button>}
+          {game && (!state.publicRoom || (game.status==='gameover' && state.hostId===user.id)) && <button onClick={() => send({ type: 'game_start' })}>{game.status==='gameover'?'Rematch':'Restart game'}</button>}
           {game && (
             <button className="primary" onClick={() => send({ type: 'game_end_turn' })}
               disabled={game.status !== 'playing' || game.phase !== 'main' || game.activePlayer !== user.id}>
@@ -127,6 +154,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
           )}
         </div>
       </div>
+      <div className="row">{others.map(p=><span key={p.id} className="badge">{p.name} · {p.online?'Online':'Away'}</span>)}</div>
       {error && <div className="error" style={{ marginBottom: 8 }}>{error}</div>}
 
       {game ? (
@@ -155,6 +183,7 @@ function SidePanel({ state, game, chatText, setChatText, send }: { state: RoomSt
     <div>
       <div className="card" style={{ padding: 12 }}>
         <h3 style={{ marginTop: 0 }}>Chat &amp; log</h3>
+        <div className="row">{['Good luck!','Nice play!','GG'].map(text=><button key={text} onClick={()=>send({type:'chat_send',text})}>{text}</button>)}</div>
         <div className="chatlog">
           {game?.log.map((l, i) => <div key={`g${i}`}>{l.text}</div>)}
           {state.log.map((l, i) => <div key={`l${i}`} className="logline">{new Date(l.t).toLocaleTimeString()} — {l.text}</div>)}

@@ -17,8 +17,13 @@ export const api = {
     fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, name }) }).then(j) as Promise<{ ok: boolean; user: User }>,
   logout: () => fetch('/api/auth/logout', { method: 'POST' }).then(j),
   setName: (name: string) => fetch('/api/auth/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then(j),
-  createRoom: (name: string) =>
-    fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then(j) as Promise<{ ok: boolean; code: string }>,
+  createRoom: (name: string, publicRoom=false) =>
+    fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, publicRoom }) }).then(j) as Promise<{ ok: boolean; code: string }>,
+  rooms: () => fetch('/api/rooms').then(j) as Promise<{rooms:{code:string;host:string;seats:number}[]}>,
+  watch: (code:string) => fetch('/api/rooms/'+code+'/watch').then(j) as Promise<{
+    status:string;turn?:number;players:{name:string;hand:number;online:boolean;score?:number;board:string[]}[];
+    fields:{name:string;units:string[]}[];
+  }>,
   getRoom: (code: string) => fetch(`/api/rooms/${code}`).then(j) as Promise<{ ok: boolean; room: { code: string; host_user_id: string } }>,
   decks: () => fetch('/api/decks').then(j) as Promise<{ decks: Deck[] }>,
   saveDeck: (name: string, cards: DeckCard[], rawText: string, id?: string) =>

@@ -29,6 +29,7 @@ export interface PlayerState {
 }
 
 export interface RoomState {
+  publicRoom?: boolean;
   code: string;
   createdAt: number;
   hostId: string;
@@ -48,6 +49,25 @@ const card = (c: { code: string; name: string; imageUrl?: string }): CardInstanc
   ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}),
 });
 
+export function forViewer(msg: unknown, viewer: string) {
+  const packet = msg as { state?:RoomState; game?:GameState };
+  if (!packet.state && !packet.game) return msg;
+  const copy = structuredClone(packet);
+  for (const p of Object.values(copy.state?.players || {})) {
+    if (p.id === viewer) continue;
+    for (const zone of ZONES) {
+      p[zone].cards = p[zone].cards.map((c,i) =>
+        zone === 'hand' || zone === 'deck' || zone === 'resources' || c.faceDown
+          ? {iid:String(i), code:'', name:'Hidden card', faceDown:true} : c);
+    }
+  }
+  for (const p of Object.values(copy.game?.players || {})) {
+    if (p.userId === viewer) continue;
+    for (const zone of [p.hand,p.mainDeck,p.runeDeck]) zone.splice(0,zone.length,...Array(zone.length).fill(null));
+  }
+  return copy;
+}
+
 export class RoomDO implements DurableObject {
   private state: RoomState | null = null;
   private game: GameState | null = null;
@@ -55,7 +75,7 @@ export class RoomDO implements DurableObject {
   private sockets = new Map<WebSocket, { userId: string }>();
   private storage: DurableObjectStorage;
 
-  constructor(private ctx: DurableObjectState, private env: { ROOM?: DurableObjectNamespace }) {
+  constructor(private ctx: DurableObjectState, private env: { DB: D1Database; ROOM?: DurableObjectNamespace }) {
     this.storage = ctx.storage;
   }
 
@@ -129,7 +149,31 @@ export class RoomDO implements DurableObject {
     // Cap deck at 200 card instances to keep snapshots light.
     deckCards = deckCards.slice(0, 200);
 
+    const existing = await this.load();
+    if (url.pathname === '/watch') {
+      if (!existing?.publicRoom || !this.isOnline(existing.hostId)) {
+        return Response.json({error:'This table is unavailable.'}, {status:404});
+      }
+      const game = this.game;
+      const players = Object.values(existing.players).map(p => {
+        const gp = game?.players[p.id];
+        return { name:p.name, score:gp?.score, online:!!p.isBot || this.isOnline(p.id),
+          hand:gp?.hand.length ?? p.hand.cards.length,
+          board:gp ? gp.base.map(c=>c.name) : p.battlefield.cards.map(c=>c.faceDown?'Face down':c.name) };
+      });
+      const fields = game?.battlefields.map(b=>({name:b.name, units:b.units.map(c=>c.name)})) || [];
+      return Response.json({players,fields,turn:game?.turn,status:game?.status || 'Freeform'}, {headers:{'cache-control':'no-store'}});
+    }
+    if (isUpgrade && !existing) return new Response('Room not found', {status:404});
+    if (existing?.publicRoom && !existing.players[userId] &&
+        (!this.isOnline(existing.hostId) || this.game || Object.keys(existing.players).length >= 2)) {
+      return new Response('Room unavailable', {status:409});
+    }
     const state = await this.ensureRoom(userId, name, deckCards);
+    if (!isUpgrade && url.pathname === '/init' && !existing) {
+      state.publicRoom = url.searchParams.get('listed') === 'true';
+      state.code = url.searchParams.get('code') || state.code;
+    }
     if (deckCards.length) this.decks.set(userId, deckCards);
     await this.save();
 
@@ -146,15 +190,31 @@ export class RoomDO implements DurableObject {
     this.sockets.set(server, { userId });
     server.serializeAttachment({ userId });
 
-    server.send(JSON.stringify({ type: 'state', you: userId, state, game: this.game }));
+    this.broadcast({ type: 'state', state, game: this.game });
     this.broadcastPresence();
+    await this.publish();
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private async publish(): Promise<void> {
+    const s = this.state;
+    if (!s?.publicRoom) return;
+    try {
+      if (!this.isOnline(s.hostId)) {
+        await this.env.DB.prepare('DELETE FROM public_rooms WHERE code = ?').bind(s.code).run();
+        return;
+      }
+      const seats = this.game ? 2 : Object.keys(s.players).length;
+      await this.env.DB.prepare('INSERT OR REPLACE INTO public_rooms (code, host, seats, expires_at) VALUES (?, ?, ?, ?)')
+        .bind(s.code, s.players[s.hostId].name, seats, Date.now()+90000).run();
+    } catch {
+      this.broadcast({type:'error',message:'Public listing unavailable. Share your room code instead.'});
+    }
+  }
+
   private broadcast(msg: unknown, except?: WebSocket): void {
-    const payload = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws !== except && ws.readyState === WebSocket.OPEN) ws.send(payload);
+      if (ws !== except && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(forViewer(msg,this.userIdFor(ws))));
     }
   }
 
@@ -185,7 +245,7 @@ export class RoomDO implements DurableObject {
   }
 
   private isOnline(userId: string): boolean {
-    return this.ctx.getWebSockets(`u:${userId}`).length > 0;
+    return this.ctx.getWebSockets(`u:${userId}`).some(ws=>ws.readyState === WebSocket.OPEN);
   }
 
   private pushLog(text: string): void {
@@ -204,6 +264,16 @@ export class RoomDO implements DurableObject {
     if (!s) return;
     const me = s.players[userId];
     if (!me) return;
+    if (msg.type === 'listing_refresh') {
+      if (s.publicRoom && userId === s.hostId) await this.publish();
+      return;
+    }
+    if (s.publicRoom && msg.type === 'game_add_bot') {
+      this.replyErr(ws, 'Use a private room for bot matches.'); return;
+    }
+    if (s.publicRoom && msg.type === 'game_start' && (userId !== s.hostId || (this.game && this.game.status !== 'gameover') || this.gamePlayers().length !== 2)) {
+      this.replyErr(ws,'The host can start when both players have a deck.'); return;
+    }
 
     const moveCard = (cardIid: string, from: ZoneName, to: ZoneName, faceDown?: boolean, toIndex?: number): boolean => {
       const src = me[from];
@@ -422,8 +492,7 @@ export class RoomDO implements DurableObject {
   }
   private replyErr(ws: WebSocket, err: string | null | false | GameState): void {
     if (typeof err === 'string' && err) {
-      // Include current game state so the client can resync after a rejected action.
-      ws.send(JSON.stringify({ type: 'error', message: err, game: this.game }));
+      ws.send(JSON.stringify({ type: 'error', message: err }));
     }
   }
   private broadcastGame(): void {
@@ -459,12 +528,16 @@ export class RoomDO implements DurableObject {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.load();
     this.sockets.delete(ws);
     this.broadcastPresence();
+    await this.publish();
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    await this.load();
     this.sockets.delete(ws);
     this.broadcastPresence();
+    await this.publish();
   }
 }

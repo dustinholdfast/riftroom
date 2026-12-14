@@ -34,3 +34,8 @@
   .lobby .launch, .lobby .importer { padding:18px; }
   .lobby input, .lobby textarea { font-size:16px; }
 }
+.directory { margin-top:28px; padding-top:18px; border-top:1px solid var(--border); }
+.directory .table-entry { margin:10px 0; padding:14px; background:var(--panel); border-radius:12px; flex-wrap:wrap; }
+.directory .row button.primary { width:auto; }
+.directory summary { cursor:pointer; color:var(--accent-2); padding:12px 0; }
+.lobby .launch select { margin-top:6px; min-height:44px; }

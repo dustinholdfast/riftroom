@@ -25,16 +25,32 @@ export default {
       if (path === '/api/auth/name' && method === 'POST') return updateName(env, request);
 
       // --- rooms ---
+      if (path === '/api/rooms' && method === 'GET') {
+        if (!await currentUser(env, request)) return json({ error: 'Not signed in.' }, 401);
+        const { results } = await env.DB.prepare(
+          'SELECT code, host, seats FROM public_rooms WHERE expires_at > ? ORDER BY seats, expires_at DESC LIMIT 50'
+        ).bind(Date.now()).all();
+        return json({ rooms: results }, 200, { 'cache-control': 'no-store' });
+      }
+      const watch = path.match(/^\/api\/rooms\/([A-Z2-9]{6})\/watch$/);
+      if (watch && method === 'GET') {
+        if (!await currentUser(env, request)) return json({ error: 'Not signed in.' }, 401);
+        return env.ROOM.get(env.ROOM.idFromName(watch[1])).fetch('https://room/watch');
+      }
       if (path === '/api/rooms' && method === 'POST') {
         const u = await currentUser(env, request);
         if (!u) return json({ error: 'Not signed in.' }, 401);
-        const body = (await request.json().catch(() => ({}))) as { name?: string };
+        const body = (await request.json().catch(() => ({}))) as { name?: string; publicRoom?: boolean };
         const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 32) : u.display_name || 'Host';
         const code = roomCode();
         // Force-create the DO instance with a stable name so the code is the room key.
         const id = env.ROOM.idFromName(code);
-        await env.ROOM.get(id).fetch(`https://room/init?userId=${u.id}&name=${encodeURIComponent(name)}`);
-        await env.DB.prepare('INSERT OR IGNORE INTO rooms_meta (code, host_user_id, created_at) VALUES (?, ?, ?)').bind(code, u.id, Date.now()).run();
+        const result = await env.DB.prepare('INSERT OR IGNORE INTO rooms_meta (code, host_user_id, created_at) VALUES (?, ?, ?)').bind(code, u.id, Date.now()).run();
+        if (!result.meta.changes) return json({ error: 'Please try creating the room again.' }, 409);
+        if (body.publicRoom === true) {
+          await env.DB.prepare('DELETE FROM public_rooms WHERE expires_at <= ?').bind(Date.now()).run();
+        }
+        await env.ROOM.get(id).fetch(`https://room/init?code=${code}&listed=${body.publicRoom === true}&userId=${u.id}&name=${encodeURIComponent(name)}`);
         return json({ ok: true, code });
       }
 

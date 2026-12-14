@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import './lobby.css';
 import type { User, Deck, DeckCard } from './api';
 import { api } from './api';
+import { Directory } from './Directory';
 
 import { Builder, type CatalogCard } from './Builder';
 type CardRow = CatalogCard;
@@ -47,6 +48,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
   const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
   const [unmatched, setUnmatched] = useState<string[]>([]);
   const [joinCode, setJoinCode] = useState('');
+  const [listed,setListed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -106,7 +108,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
     setBusy(true); setError('');
     try {
       if (target) await api.getRoom(target);
-      const next = target || (await api.createRoom(user.name)).code;
+      const next = target || (await api.createRoom(user.name,listed)).code;
       if (active) choose(active.id);
       try {
         localStorage.setItem(historyKey, JSON.stringify([next, ...recent.filter(c => c !== next)].slice(0,3)));
@@ -156,12 +158,20 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
               <span className="pick">{chosen ? '✓ Active' : 'Select'}</span>
             </button>;
           })}</div>}
+        <Directory locked={locked} join={enter} userId={user.id} />
       </section>
       <aside>
         <section className="launch">
           <h2>Play a match</h2>
           <p aria-live="polite">Active deck <b>{loading ? 'Loading…' : failed ? 'Unavailable' : active?.name || 'No deck'}</b></p>
-          <button className="primary" disabled={locked} onClick={() => enter()}>Create room</button>
+          <label className="fld">Room visibility
+            <select disabled={locked} value={listed?'public':'private'} onChange={e=>setListed(e.target.value==='public')}>
+              <option value="private">Private · Invite only</option>
+              <option value="public">Public · Casual 1v1</option>
+            </select>
+          </label>
+          <small>{listed ? <>Signed-in players will see <b>{user.name}</b>, can join the open seat or watch the board.</> : 'Unlisted. Anyone with the link or code can join.'}</small>
+          <button style={{marginTop:12}} className="primary" disabled={locked} onClick={() => enter()}>Create {listed?'public':'private'} room</button>
           <form onSubmit={e => { e.preventDefault(); if (valid) enter(code); }}>
             <label htmlFor="invite">Room code or invite link</label>
             <div className="line"><input id="invite" placeholder="ABC234" value={joinCode}

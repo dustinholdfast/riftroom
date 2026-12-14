@@ -36,3 +36,11 @@ CREATE TABLE IF NOT EXISTS decks (
 
 CREATE INDEX IF NOT EXISTS idx_decks_user ON decks(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS public_rooms (
+  code TEXT PRIMARY KEY,
+  host TEXT NOT NULL,
+  seats INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_public_expiry ON public_rooms(expires_at);
