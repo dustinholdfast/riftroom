@@ -110,12 +110,16 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
   }
 
   // Play a unit to the base. Easy plays the cheapest; Normal/Elite the most expensive.
+  // Elite keeps 2 Energy ready if it holds a Reaction card — it wants to answer on your turn.
+  const hasReaction = bot.hand.some((u) => unitDef(u.code)?.kw?.reaction);
   const units = bot.hand.filter((u) => unitDef(u.code)?.type === 'Unit');
   const byCostAsc = [...units].sort((a, b) => (unitDef(a.code)?.energy ?? 0) - (unitDef(b.code)?.energy ?? 0));
   const byCostDesc = [...byCostAsc].reverse();
   const order = level === 'easy' ? byCostAsc : byCostDesc;
   for (const u of order) {
     if (level === 'easy' && budget.plays >= 1) break;
+    const cost = unitDef(u.code)?.energy ?? 0;
+    if (level === 'hard' && hasReaction && readyRunes(s) - cost < 2) break;
     const err = playCard(s, BOT_ID, u.iid, null, null, null, null);
     if (!err) { budget.plays++; return `played ${u.name}`; }
   }
