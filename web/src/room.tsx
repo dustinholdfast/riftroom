@@ -256,6 +256,31 @@ function ScoreWheel({ game, userId }: { game: GameState; userId: string }) {
   );
 }
 
+function OpponentPoints({ player }: { player: GamePlayer }) {
+  const score = Math.max(0, Math.min(8, player.score || 0));
+  const title = player.name + ': ' + score + ' of 8 victory points';
+  return (
+    <div className="pointwheel" title={title}>
+      <svg viewBox="0 0 124 124" width="84" height="84" role="img" aria-label={title}>
+        <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(201,168,106,.22)" strokeDasharray="2 3" />
+        {Array.from({ length: 8 }, (_, i) => {
+          const angle = (i - 2) * Math.PI / 4;
+          const x = 62 + 45 * Math.cos(angle), y = 62 + 45 * Math.sin(angle);
+          const earned = score >= i + 1;
+          return <g key={i}>
+            <circle cx={x} cy={y} r="9.5" fill={earned ? '#7fd4c1' : 'rgba(6,13,26,.75)'}
+              stroke={earned ? '#7fd4c1' : 'rgba(201,168,106,.45)'} style={{ transition: 'fill .3s ease, stroke .3s ease' }} />
+            <text x={x} y={y+3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill={earned ? '#08131d' : '#c9a86a'}>{i+1}</text>
+          </g>;
+        })}
+        <circle cx="62" cy="62" r="19" fill={score === 8 ? '#7fd4c1' : 'rgba(6,13,26,.85)'} stroke="#7fd4c1" strokeWidth="1.5" />
+        <text x="62" y="68" textAnchor="middle" fontSize="17" fontWeight="800" fill={score === 8 ? '#08131d' : '#7fd4c1'}>{score}</text>
+      </svg>
+      <span className="pw-cap"><b>{score}</b>/8 pts</span>
+    </div>
+  );
+}
+
 function RuneChip({ r }: { r: RuneOnBoard }) {
   return (
     <span className={`runechip ${r.exhausted ? 'ex' : ''}`} title={`${r.name}${r.exhausted ? ' (exhausted)' : ' (ready)'}`}>
@@ -520,9 +545,12 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
       <div className="playmat">
         {opp.map((p) => (
           <div key={p.userId}>
-            <div className="handslip" title={`Hand: ${p.hand.length}`}>
-              {Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <div key={i} className="handback" />)}
-              <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 8, alignSelf: 'center' }}>{p.name}'s hand ×{p.hand.length}</span>
+            <div className="oppbar">
+              <div className="handslip" title={`Hand: ${p.hand.length}`}>
+                {Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <div key={i} className="handback" />)}
+                <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 8, alignSelf: 'center' }}>{p.name}'s hand ×{p.hand.length}</span>
+              </div>
+              <OpponentPoints player={p} />
             </div>
             <PlayerHalf p={p} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me={false}
               bfNames={bfNames} onUnitClick={onUnitClick} isTargetable={isTargetable} onStartTarget={onStartTarget} />

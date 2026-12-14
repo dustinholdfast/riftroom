@@ -289,3 +289,13 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
 
 .stat.xp { top: -6px; right: -6px; background: #7fd4c1; }
 .handtile.targetable .tile-imgwrap { outline: 2px dashed var(--accent-2); }
+
+.oppbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; }
+.oppbar .handslip { flex:1; margin-bottom:0; }
+.pointwheel { display:flex; flex-direction:column; align-items:center; gap:2px; background:#060d1a8c; border:1px solid rgba(127,212,193,.35); border-radius:10px; padding:5px 7px; }
+.pointwheel .pw-cap { font-size:10px; color:var(--muted); letter-spacing:.4px; white-space:nowrap; }
+.pointwheel .pw-cap b { color:var(--accent-2); font-size:12px; }
+@media (prefers-reduced-motion:no-preference) {
+  .pointwheel { animation:pw-pop .35s ease-out; }
+  @keyframes pw-pop { from { transform:scale(.92); } to { transform:scale(1); } }
+}
