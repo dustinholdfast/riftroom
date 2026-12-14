@@ -9,6 +9,16 @@ export interface CardInstance {
 }
 import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
 import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from './bot';
+import { cardDef } from './game';
+
+interface RestorePoint {
+  id: string;
+  actor: string;
+  action: string;
+  requested: boolean;
+  game: GameState | null;
+  players?: RoomState['players'];
+}
 
 const asLevel = (v: unknown): BotLevel => (v === 'easy' || v === 'hard' ? v : 'normal');
 
@@ -69,6 +79,8 @@ export function forViewer(msg: unknown, viewer: string) {
 }
 
 export class RoomDO implements DurableObject {
+  private undo?: RestorePoint;
+  private ready: string[] = [];
   private state: RoomState | null = null;
   private game: GameState | null = null;
   private decks = new Map<string, { code: string; name: string; imageUrl?: string }[]>(); // userId -> connected deck
@@ -102,6 +114,8 @@ export class RoomDO implements DurableObject {
       }
       const decks = (await this.storage.get('decks')) as [string, { code: string; name: string; imageUrl?: string }[]][] | undefined;
       this.decks = new Map(decks || []);
+      this.undo = await this.storage.get<RestorePoint>('undo');
+      this.ready = await this.storage.get<string[]>('rematch') || [];
     }
     return this.state as RoomState;
   }
@@ -109,6 +123,7 @@ export class RoomDO implements DurableObject {
     if (this.state) await this.storage.put('state', this.state);
     if (this.game) await this.storage.put('game', this.game);
     await this.storage.put('decks', [...this.decks]);
+    await this.storage.put({undo:this.undo || null, rematch:this.ready});
   }
 
   private async ensureRoom(userId: string, name: string, hostDeck?: { code: string; name: string; imageUrl?: string }[]): Promise<RoomState> {
@@ -118,6 +133,7 @@ export class RoomDO implements DurableObject {
       this.state = s;
     }
     if (!s.players[userId]) {
+      this.undo = undefined;
       const isHost = Object.keys(s.players).length === 0;
       if (isHost) s.hostId = userId;
       s.players[userId] = {
@@ -174,7 +190,7 @@ export class RoomDO implements DurableObject {
       state.publicRoom = url.searchParams.get('listed') === 'true';
       state.code = url.searchParams.get('code') || state.code;
     }
-    if (deckCards.length) this.decks.set(userId, deckCards);
+    if (deckCards.length && (!this.game || !this.decks.has(userId))) this.decks.set(userId, deckCards);
     await this.save();
 
     // Plain (non-upgrade) request: used to force-create the room; return snapshot.
@@ -191,6 +207,7 @@ export class RoomDO implements DurableObject {
     server.serializeAttachment({ userId });
 
     this.broadcast({ type: 'state', state, game: this.game });
+    this.syncTools();
     this.broadcastPresence();
     await this.publish();
     return new Response(null, { status: 101, webSocket: client });
@@ -209,6 +226,21 @@ export class RoomDO implements DurableObject {
         .bind(s.code, s.players[s.hostId].name, seats, Date.now()+90000).run();
     } catch {
       this.broadcast({type:'error',message:'Public listing unavailable. Share your room code instead.'});
+    }
+  }
+
+  private syncTools() {
+    const undo = this.undo;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      const uid = this.userIdFor(ws);
+      const finished = this.game?.status === 'gameover' && this.game.players[uid];
+      ws.send(JSON.stringify({
+        type:'table_tools',
+        undo:undo && {id:undo.id, actor:undo.actor, action:undo.action, requested:undo.requested},
+        ready:this.ready,
+        deck:finished ? this.decks.get(uid) : undefined,
+      }));
     }
   }
 
@@ -257,6 +289,7 @@ export class RoomDO implements DurableObject {
     if (typeof message !== 'string') return;
     let msg: { type: string; [k: string]: unknown };
     try { msg = JSON.parse(message); } catch { return; }
+    if (!msg || typeof msg.type !== 'string') return;
     // Load state FIRST: on a hibernation wake, userIdFor's tag lookup needs
     // the player list, which lives in stored state.
     const s = this.state || (await this.load());
@@ -264,6 +297,53 @@ export class RoomDO implements DurableObject {
     if (!s) return;
     const me = s.players[userId];
     if (!me) return;
+    if (msg.type === 'undo') {
+      const point = this.undo;
+      if (!point || point.id !== msg.id) return this.replyErr(ws,'This action is no longer available.');
+      if (msg.choice === 'request' && point.actor === userId && !point.requested && Object.keys(s.players).every(id=>this.isOnline(id))) {
+        point.requested = true;
+      } else if (point.requested && msg.choice === 'decline') {
+        point.requested = false;
+        this.pushLog(me.name+' declined or cancelled the undo.');
+      } else if (point.requested && msg.choice === 'approve' && point.actor !== userId) {
+        if (point.players) s.players = point.players;
+        this.game = point.game;
+        this.undo = undefined;
+        this.pushLog(me.name+' approved undo of '+point.action+'.');
+      } else return;
+      this.broadcast({type:'state',state:s,game:this.game});
+      this.syncTools();
+      await this.save();
+      return;
+    }
+    if (msg.type === 'rematch_ready') {
+      const deck=this.decks.get(userId);
+      if (!deck || this.game?.status !== 'gameover' || !this.game.players[userId] || this.ready.includes(userId)) return;
+      const swaps=msg.swaps;
+      if (!Array.isArray(swaps) || swaps.length>deck.length) return;
+      const next=deck.slice();
+      const used=new Set<number>();
+      for (const swap of swaps) {
+        const index=swap?.index;
+        const card=cardDef(swap?.code);
+        if (!Number.isInteger(index) || !deck[index] || used.has(index) || !card || !['Unit','Spell','Gear'].includes(card.type))
+          return this.replyErr(ws,'Choose a different card for each swap.');
+        used.add(index);
+        next[index]={code:card.code,name:card.name,imageUrl:card.imageUrl};
+      }
+      this.decks.set(userId,next);
+      this.ready.push(userId);
+      this.pushLog(me.name+' is ready for a rematch.');
+      this.broadcast(this.snapshot());
+      this.syncTools();
+      await this.save();
+      return;
+    }
+    if (msg.type === 'game_start' && this.game?.status === 'gameover') {
+      const humans=Object.keys(this.game.players).filter(id=>id!==BOT_ID);
+      if(!humans.every(id=>this.ready.includes(id) && this.isOnline(id)))
+        return this.replyErr(ws,'Wait for all players to confirm their decks.');
+    }
     if (msg.type === 'listing_refresh') {
       if (s.publicRoom && userId === s.hostId) await this.publish();
       return;
@@ -275,6 +355,17 @@ export class RoomDO implements DurableObject {
       this.replyErr(ws,'The host can start when both players have a deck.'); return;
     }
 
+    const freeform = ['move_card','draw_cards','mulligan','shuffle_zone','toggle_facedown','create_token','reset_board'];
+    const isMove = freeform.includes(msg.type) || msg.type.startsWith('game_');
+    if (this.game && freeform.includes(msg.type)) return;
+    if (this.undo?.requested && isMove) return this.replyErr(ws,'Resolve the undo request first.');
+    const humans = Object.values(s.players);
+    const canUndo = isMove && humans.length===2 && humans.every(p=>!p.isBot && this.isOnline(p.id))
+      && (freeform.includes(msg.type) || (this.game?.status==='playing' && ['game_play','game_move','game_legend_ability','game_pass','game_end_turn'].includes(msg.type)));
+    const before: RestorePoint | undefined = canUndo ? {
+      id:crypto.randomUUID(),actor:userId,action:msg.type.replace(/^game_/,'').replaceAll('_',' '),
+      requested:false,game:structuredClone(this.game),players:this.game?undefined:structuredClone(s.players),
+    } : undefined;
     const moveCard = (cardIid: string, from: ZoneName, to: ZoneName, faceDown?: boolean, toIndex?: number): boolean => {
       const src = me[from];
       const idx = src.cards.findIndex((c) => c.iid === cardIid);
@@ -361,6 +452,7 @@ export class RoomDO implements DurableObject {
         const c = me[zone]?.cards.find((x) => x.iid === String(msg.iid));
         if (c) {
           c.faceDown = !c.faceDown;
+          this.pushLog(me.name+' flipped a card in '+zone+'.');
           this.broadcast(this.snapshot());
         }
         break;
@@ -436,7 +528,6 @@ export class RoomDO implements DurableObject {
       }
       case 'game_play': {
         const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null);
-        if (this.game) this.game.log.push({ t: Date.now(), text: `[debug] play ${String(msg.iid || '').slice(0, 8)} bf=${msg.bfIdx} -> ${err ?? 'ok'}` });
         this.replyErr(ws, err);
         if (!err) this.commitGame();
         break;
@@ -472,6 +563,12 @@ export class RoomDO implements DurableObject {
       const text = e instanceof Error ? e.message : String(e);
       if (this.game) { this.game.log.push({ t: Date.now(), text: `[do-error] ${msg.type}: ${text}` }); this.commitGame(); }
       try { ws.send(JSON.stringify({ type: 'error', message: text })); } catch { /* ignore */ }
+    }
+    if (isMove) {
+      if (!before || this.game?.status==='gameover') this.undo=undefined;
+      else if (before.game ? JSON.stringify(before.game)!==JSON.stringify(this.game) :
+        JSON.stringify(before.players)!==JSON.stringify(s.players)) this.undo=before;
+      this.syncTools();
     }
     await this.save();
   }
@@ -510,9 +607,12 @@ export class RoomDO implements DurableObject {
 
   /** Rebuild the table (also acts as reset) and seed the bot's setup moves. */
   private startGame(players: { userId: string; name: string }[]): void {
+    this.ready=[];
+    this.undo=undefined;
     const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
     this.game = buildGame(players.map((p) => ({ userId: p.userId, name: p.name, deckCards: deckFor(p.userId) })));
     this.log(`Game started with ${players.length} player(s): ${players.map((p) => p.name).join(' vs ')}. Pick a Legend, mulligan, then ready up.`);
+    this.broadcast(this.snapshot());
     this.commitGame();
   }
 
@@ -530,14 +630,16 @@ export class RoomDO implements DurableObject {
   async webSocketClose(ws: WebSocket): Promise<void> {
     await this.load();
     this.sockets.delete(ws);
+    if (this.undo?.requested) {
+      this.undo.requested=false;
+      this.syncTools();
+      await this.save();
+    }
     this.broadcastPresence();
     await this.publish();
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    await this.load();
-    this.sockets.delete(ws);
-    this.broadcastPresence();
-    await this.publish();
+    await this.webSocketClose(ws);
   }
 }

@@ -5,8 +5,19 @@ import { readFileSync } from 'node:fs';
 
 const bundle = await build({
   stdin: {resolveDir:process.cwd(), contents:`
-    import app, {RoomDO} from './src/worker/index.ts';
-    export {RoomDO};
+    import app, {RoomDO as Table} from './src/worker/index.ts';
+    export class RoomDO extends Table {
+      async webSocketMessage(ws,msg) {
+        if (msg==='fixture:finish') {
+          this.game.status='gameover';
+          this.broadcastGame();
+          this.syncTools();
+          await this.save();
+          return;
+        }
+        return super.webSocketMessage(ws,msg);
+      }
+    }
     export default {fetch(req,env,ctx){
       env.AUTH_LIMIT={limit:async()=>({success:true})};
       env.MAIL={send:async message=>{
@@ -103,6 +114,25 @@ try {
   assert.equal(board.players[0].hand, 1);
   assert(!JSON.stringify(board).includes('Secret'));
   assert(!JSON.stringify(board).includes('GG'));
+  const tools = client => client.messages.filter(m=>m.type==='table_tools').at(-1);
+  const undo = (client,choice) => client.ws.send(JSON.stringify({type:'undo',id:tools(client).undo.id,choice}));
+  undo(a,'request');
+  await wait(120);
+  assert(tools(b).undo.requested);
+  undo(a,'approve');
+  await wait(120);
+  assert(tools(b).undo.requested);
+  undo(b,'decline');
+  await wait(120);
+  assert.equal(tools(a).undo.requested,false);
+  undo(a,'request');
+  await wait(120);
+  undo(b,'approve');
+  await wait(150);
+  assert(!tools(a).undo);
+  const restored=await (await api('rooms/'+code+'/watch',viewer)).json();
+  assert.equal(restored.players[0].hand,0);
+  assert(!JSON.stringify(b.messages).includes('HostSecret'));
   a.ws.send(JSON.stringify({ type: 'game_start' }));
   await wait(300);
   const game = b.messages.find((m) => m.type === 'game')?.game;
@@ -112,10 +142,35 @@ try {
   const publicView = await (await api('rooms/' + code + '/watch', viewer)).json();
   assert(!JSON.stringify(publicView).includes('Secret'));
   assert.equal(publicView.players.length, 2);
+  a.ws.send('fixture:finish');
+  await wait(200);
+  assert.equal(tools(a).deck[0].name,'HostSecret');
+  assert.equal(tools(b).deck[0].name,'GuestSecret');
+  const swap = {type:'rematch_ready',swaps:[{index:0,code:'rad-sp1-005'}]};
+  a.ws.send(JSON.stringify(swap));
+  await wait(200);
+  assert.equal(tools(a).deck[0].code,'rad-sp1-005');
+  assert(!JSON.stringify(tools(b)).includes('rad-sp1-005'));
+  a.ws.send(JSON.stringify({type:'game_start'}));
+  await wait(120);
+  assert(a.messages.some(m=>m.type==='error' && m.message.includes('confirm')));
+  b.ws.close(1000);
+  await wait(200);
+  const back=await connect(code,guest,'Guest');
+  await wait(150);
+  assert.equal(tools(back).deck[0].name,'GuestSecret');
+  assert.equal(tools(back).ready.length,1);
+  back.ws.send(JSON.stringify({type:'rematch_ready',swaps:[]}));
+  await wait(150);
+  a.ws.send(JSON.stringify({type:'game_start'}));
+  await wait(250);
+  assert.equal(tools(a).ready.length,0);
+  assert.equal(a.messages.filter(m=>m.type==='game').at(-1).game.status,'setup');
+  assert(JSON.stringify(a.messages.filter(m=>m.type==='game').at(-1)).includes('rad-sp1-005'));
   a.ws.close(1000);
   await wait(400);
   assert.deepEqual(await rooms(), []);
-  console.log('PASS: private rooms, public listing, seats, chat, hidden cards, watch and disconnect');
+  console.log('PASS: room privacy, chat, undo voting, spectator view, reconnect, sideboarding and rematch');
 } finally {
   for (const ws of sockets) if (ws.readyState === 1) ws.close(1000);
   await mf.dispose();
