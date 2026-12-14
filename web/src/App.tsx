@@ -4,12 +4,15 @@ import { api } from './api';
 import { Lobby } from './lobby';
 import { RoomView } from './room';
 
-type Route = { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
+import { Tour } from './Tour';
+
+type Route = { page: 'demo' } | { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
   const m = h.match(/^room\/([A-Z2-9]{6})$/);
   if (m) return { page: 'room', code: m[1] };
+  if (h === 'demo') return { page: 'demo' };
   if (h === 'lobby') return { page: 'lobby' };
   return { page: 'home' };
 }
@@ -56,6 +59,7 @@ export function App() {
         </nav>
       </header>
 
+      {route.page === 'demo' && <Tour signedIn={!!user} onFinish={() => go('lobby')} />}
       {route.page === 'home' && <Home user={user} onEnter={() => go('lobby')} />}
       {route.page === 'lobby' && (loading ? <p className="wrap">Loading…</p> : !user
         ? <SignIn onSignedIn={(u) => { setUser(u); go('lobby'); }} error={signError} setError={setSignError} />
@@ -81,12 +85,13 @@ function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
           Riftroom is an unofficial fan-made Riftbound simulator. Create a room code, paste or import a deck,
           and play tabletop-style matches in your browser — with manual board controls built for remote play.
         </p>
+        <a className="tour-link" href="#demo">Try demo</a>
         <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play'}</button>
         <div className="features wrap">
           <div className="feature"><h3>Room codes</h3><p>Share a six-character code. Anyone with it can join your table.</p></div>
           <div className="feature"><h3>Deck import</h3><p>Paste a decklist — cards are matched against the full Riftbound database.</p></div>
           <div className="feature"><h3>Manual board controls</h3><p>Draw, move, flip, shuffle, mulligan and roll — tabletop-style play.</p></div>
-          <div className="feature"><h3>Live presence</h3><p>Realtime state over WebSockets. Everyone sees the same table.</p></div>
+          <div className="feature"><h3>Live presence</h3><p>See your opponent’s moves as they happen.</p></div>
         </div>
       </section>
     </div>

@@ -113,7 +113,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
   }
 
   return <main className="wrap lobby">
-    <h1>Match lobby</h1>
+    <div className="line"><h1>Match lobby</h1><a href="#demo">Try demo</a></div>
     <div className="setup">
       <section className="library">
         <div className="line">

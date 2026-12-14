@@ -1,0 +1,40 @@
+.tour-link { display:inline-block; padding:7px 18px; border:1px solid var(--accent-2); border-radius:8px; margin-right:12px; font-weight:600; font-size:14px; }
+.tour-link:hover { background:#163333; }
+.tour { padding-block:32px; }
+.tour-nav { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.tour-nav strong { font-size:21px; }
+.tour-grid { display:grid; grid-template-columns: minmax(240px,1fr) 2fr; gap:28px; margin:22px 0; }
+.lesson { align-self:center; }
+.lesson small, .practice .tour-nav { color:var(--accent-2); font-weight:600; letter-spacing:.05em; }
+.lesson progress { display:block; margin-top:10px; width:100%; accent-color:var(--accent-2); height:9px; }
+.lesson h1 { font-size:30px; line-height:1.16; letter-spacing:-.03em; margin:20px 0 12px; outline:none; }
+.lesson p { color:#bdccde; }
+.tour button { min-height:44px; }
+.tour button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.tour .reset-tour { display:block; background:none; color:#bdccde; padding:0; border:none; text-decoration:underline; }
+.practice { background:radial-gradient(ellipse at center,#204343,#101e2e 85%); border:1px solid #325058; border-radius:18px; padding:22px; min-height:460px; display:flex; flex-direction:column; }
+.practice .tour-nav { font-size:13px; min-height:44px; }
+.samples { display:flex; margin:auto; text-align:center; justify-content:center; gap:22px; }
+.samples button:not(.primary) { padding:16px; background:#0e192890; }
+.samples strong { display:block; margin-top:16px; }
+.specimen { display:grid; align-content:center; gap:14px; width:clamp(100px,13vw,154px); aspect-ratio:5/7; border-radius:9px; border:1px solid currentColor; outline:1px solid currentColor; outline-offset:-6px; box-shadow:0 9px 18px #07102066; font:600 14px Georgia,serif; text-align:center; margin:auto; }
+.specimen span { font:54px/1 Georgia,serif; }
+.specimen.sun { color:#ffdf96; background:radial-gradient(circle at 50% 40%,#9e5927,#3d1e29 61%,#170f21); }
+.specimen.moon { color:#a3f9ee; background:radial-gradient(circle at 50% 40%,#227381,#18264c 65%,#100d26); }
+.specimen.back { color:#c1b590; background:repeating-linear-gradient(45deg,#132335 0 8px,#182b42 8px 10px); }
+.mat { flex:1; display:grid; grid-template-rows:1fr 1fr; gap:10px; margin:10px 0; }
+.mat > div { border:1px dashed #547176; border-radius:10px; padding:8px; color:#b5d6d2; font-size:13px; }
+.mat .piece { display:block; margin:auto; background:none; padding:0; border:0; touch-action:manipulation; }
+.mat .specimen { width:88px; font-size:11px; gap:8px; }
+.mat .specimen span { font-size:38px; }
+@media(max-width:760px) {
+  .tour { padding:14px; }
+  .tour-grid { grid-template-columns:1fr; gap:10px; margin:12px 0; }
+  .lesson h1 { font-size:23px; margin:10px 0; }
+  .lesson p { margin:6px 0; font-size:14px; }
+  .lesson .reset-tour { display:inline-block; margin-left:8px; }
+  .practice { min-height:310px; padding:10px; }
+  .samples { gap:10px; }
+  .samples button:not(.primary) { padding:8px; }
+  .mat { grid-template-rows:auto auto; }
+}
