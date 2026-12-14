@@ -1,0 +1,363 @@
+count: 181
+## Brawl [rad-004-167] kw={"assault":1,"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give a unit [Assault] this turn equal to its Might. (+1 [S] for each instance of Assault while it's an attacker.)
+## Rally for War [rad-007-167] kw={}
+   Choose an occupied enemy battlefield. Play three 1 [S] Recruit unit tokens there.
+## Forbidden Technique [rad-010-167] kw={}
+   Ready a unit. ~ When you play a card with Energy cost [7] or more, you may play this from your trash for [1][C][C]. Then banish this. ~ ▲ ~ [OLD TEXT]
+## Command: Attack [rad-033-167] kw={"deploy":true}
+   Choose one — ~ - Move a friendly gear with [Deploy] to a battlefield. ~ - Look at the top 5 cards of your Main Deck. You may reveal a gear from among them and draw it. Recycle the rest.
+## Fanfare [rad-047-167] kw={}
+   The next three times you play a unit this turn, draw 1.
+## High Note [rad-048-167] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a unit –[S] this turn equal to the number of exhausted units you control.
+## Improvised Projectile [rad-056-167] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a friendly gear. Deal damage equal to its Energy cost to a unit at a battlefield.
+## Primordial Roar [rad-082-167] kw={}
+   [Show Off] a unit. (As you play this, you may reveal a unit from hand or pick a friendly unit.) ~ If you showed off a unit, deal damage equal to that unit's Might to a unit.
+## Cataclysm [rad-084-167] kw={}
+   Opponents can't play spells this turn. ~ Move a friendly unit to an occupied enemy battlefield.
+## Satchel Charge [rad-096-167] kw={"deploy":true,"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Move a friendly unit, then play a Bomb gear token to a battlefield. (It has [Deploy]. When it dies, deal 2 to an enemy there and kill your other Bombs there.)
+## Siren's Song [rad-098-167] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Move an enemy unit that moved this turn.
+## The Waters' Wage [rad-100-167] kw={"reaction":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Play a Gold gear token exhausted. If it's your turn and you played this from face down, play three ready Gold gear tokens instead. (Gold tokens have "[Reaction][>] Kill this, [T]: [Add] [A].")
+## Demon Shade [rad-102-167] kw={}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Choose a friendly unit, then choose one — ~ - Move it to an open battlefield. ~ - Give it [Ganking] this turn if there are no open battlefields. (It can move from battlefield to battlefield.)
+## One-Two Punch [rad-121-167] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Buff] a friendly unit and [Stun] an enemy unit. (Give the friendly unit a +1 [S] buff if it doesn't have one. The enemy unit doesn't deal combat damage this turn.)
+## Rousing Display [rad-127-167] kw={}
+   [Show Off] a card with Energy cost [7] or more. (As you play this, you may reveal such a card from hand or pick a friendly one.) ~ Play two 1 [S] Recruit unit tokens to your base. If you showed off, play four to your base instead.
+## Remember the Fallen [rad-135-167] kw={}
+   Play up to 3 units and/or gear from your trash, each with Energy cost no more than [3] and Power cost no more than [A], ignoring their costs.
+## Chronobreak [rad-140-167] kw={}
+   As an additional cost to play this, pay any amount of Power. ~ Banish that many units you control, then for each, its owner plays that unit back to the same location or to their base, ignoring its cost. (You choose the order.)
+## Hexplosive Minefield [rad-142-167] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Kill any number of friendly Bomb tokens. At end of turn, play that many Bomb tokens to a single battlefield.
+## Ntofo Strikes [rad-148-167] kw={"shield":2,"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give a friendly unit [Shield 2] this turn, then deal damage equal to its [Shield] to an enemy unit. (A unit with Shield has +1 [S] for each instance of Shield while it's a defender.)
+## Last Caress [rad-154-167] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ The next unit you play this turn, even from face down, can be played to any battlefield. When you play it, [Buff] it. (Give it a +1 [M] buff if it doesn't have one.) ~ ▲ ~ [OLD TEXT]
+## Perfect Execution [ven-012-166] kw={"assault":3}
+   Ready a unit and give it [Assault 3] this turn. (+3 [S] while it's an attacker.) ~ [Flow] [3][C] (You may play this from your trash for its Flow cost. Then banish it.)
+## Decree of Rage [ven-015-166] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ This can't be countered. ~ Deal 4 to an enemy Calm ([G]) unit.
+## Twilight Shroud [ven-031-166] kw={}
+   Give a friendly unit +1 [S] this turn. It can't be chosen by enemy spells and abilities this turn. ~ [Flow] [2] (You may play this from your trash for its Flow cost. Then banish it.)
+## Resonating Strike [ven-034-166] kw={"reaction":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a battlefield you control and a unit you control at a different location. Move that unit to that battlefield and give it +2 [S] this turn.
+## Sanction [ven-035-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose one — ~ - Empower a unit. Disempower it at end of turn. ~ - Disempower a unit that's [Empowered]. Empower it at end of turn.
+## Decree of Focus [ven-040-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a friendly unit that's in combat with an enemy Fury ([R]) unit or that's being chosen by an enemy Fury spell. Give it +4 [S] this turn.
+## Dredge Up [ven-049-166] kw={}
+   Draw 1. ~ [Flow] [2] (You may play this from your trash for its Flow cost. Then banish it.)
+## Iterative Design [ven-051-166] kw={}
+   Play a 3 [S] Mech unit token. ~ [Flow] [2][C] (You may play this from your trash for its Flow cost. Then banish it.)
+## Clairvoyance [ven-056-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ [Predict 5]. (Look at the top 5 cards of your Main Deck. Recycle any of them and put the rest back in any order.) ~ Draw 2.
+## Decree of Insight [ven-061-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Ignore [Deflect] while paying this spell's cost. ~ Give an enemy Body ([O]) unit -5 [S] this turn.
+## Rampage [ven-083-166] kw={}
+   As you play this, you may pay [C] as an additional cost. ~ Choose a friendly unit and an enemy unit. If you paid the additional cost, give the friendly unit +2 [S] this turn. They deal damage equal to their Mights to each other.
+## Decree of Strength [ven-085-166] kw={}
+   Choose an opponent. They reveal their hand and you choose a Mind ([B]) card from it. They recycle that card.
+## Cataclysmic Duel [ven-090-166] kw={}
+   Each player chooses a unit they control. Kill the rest.
+## Up from the Deep [ven-100-166] kw={}
+   Play two 1 [S] Tentacle unit tokens from Bilgewater. ~ [Flow] [3] (You may play this from your trash for its Flow cost. Then banish it.)
+## Shadows of the Past [ven-103-166] kw={}
+   Return up to 2 units from trashes to their owners' hands.
+## Twilight Step [ven-105-166] kw={}
+   Move a unit with 3 [S] or less. ~ [Flow] [4][C] (You may play this from your trash for its Flow cost. Then banish it.)
+## Wind and Ghosts [ven-106-166] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a unit at a battlefield. If it has 3 [S] or less, banish it. Otherwise, return it to its owner's hand.
+## Decree of Discord [ven-107-166] kw={}
+   Return any number of enemy Order ([Y]) units with total Might 5 or less to their owners' hands.
+## Dragon Form [ven-116-166] kw={}
+   Choose a unit. Its base Might becomes 5 this turn. ~ [Flow] [3] (You may play this from your trash for its Flow cost. Then banish it.)
+## Ki Barrier [ven-126-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a unit. Prevent the next 7 damage that would be dealt to it this turn. (Opponents can assign it extra combat damage to kill it.)
+## Lacerate [ven-127-166] kw={}
+   Choose a unit. If it's [Empowered], disempower it. Then kill it if it has 3 [S] or less. ~ [Flow] [4][C][C] (You may play this from your trash for its Flow cost. Then banish it.)
+## Decree of Unity [ven-131-166] kw={}
+   Kill an enemy Chaos ([P]) unit or gear.
+## Shuriken Flip [ven-140-166] kw={}
+   Deal 2 to up to one enemy unit at a battlefield, then move a friendly unit. ~ [Flow] [3][A] (You may play this from your trash for its Flow cost. Then banish it.)
+## Dominus [ven-142-166] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ This turn, double a unit's Might and give it "[A][A]: Ready me."
+## Shadow Dash [ven-148-166] kw={}
+   Move an enemy unit to a battlefield where you have units. If you have exactly two units there, they each get +1 [S] this turn. ~ [Flow] [5][A][A] (You may play this from your trash for its Flow cost. Then banish it.)
+## Acceleration Gate [ven-150-166] kw={}
+   Ready up to 4 units, gear, and/or runes.
+## Rebuttal [ven-152-166] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a spell with Energy cost no more than [4]. You may pay [A]. If you do, gain control of it and you may make new choices for it. Otherwise, counter it.
+## Public Execution [ven-154-166] kw={}
+   Choose a friendly unit. Kill an enemy unit with less Might than it. ~ [Flow] [5][A][A] (You may play this from your trash for its Flow cost. Then banish it.)
+## Lightning Rush [ven-156-166] kw={}
+   Look at the top 3 cards of your Main Deck. You may choose a card from among them and draw it. Put the rest into your trash. ~ [Flow] [2][A] (You may play this from your trash for its Flow cost. Then banish it.)
+## Upstage Comedy [unl-009-219] kw={}
+   [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Ready a unit.
+## Vault Breaker [unl-010-219] kw={"assault":2,"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give a unit [Assault 2] and [Ganking] this turn. (+2 [S] while it's an attacker. It can move from battlefield to battlefield.)
+## Lotus Trap [unl-013-219] kw={"reaction":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a unit. Double all damage that would be dealt to it this turn.
+## Right of Conquest [unl-015-219] kw={}
+   Draw 1, then draw 1 for each battlefield you or allies control.
+## Double Trouble [unl-032-219] kw={}
+   [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Look at the top 3 cards of your Main Deck. You may reveal a unit from among them and draw it. Recycle the rest.
+## Skyward Strike [unl-038-219] kw={}
+   Move an enemy unit. ~ [Level 6][>] [Stun] an enemy unit. (While you have 6+ XP, get the effect. A stunned unit doesn't deal combat damage this turn.)
+## Friendship [unl-046-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a unit. Give it +1 [S] this turn for each of the following tags among your units — Bird, Cat, Dog, and Poro.
+## Tricksy Tentacles [unl-054-219] kw={}
+   Move any number of enemy units with the same controller and a total Might of 8 or less to a single location.
+## Downstage Dramatics [unl-061-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Draw 1.
+## Eclipse [unl-063-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a unit -4 [S] this turn. ~ [Predict]. (Look at the top card of your Main Deck. You may recycle it.)
+## Moonlight Affliction [unl-066-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a unit -10 [S] this turn.
+## Sprite Burst [unl-069-219] kw={}
+   Play two ready 3 [S] Sprite unit tokens with [Temporary]. (Kill each at the start of its controller's Beginning Phase, before scoring.)
+## Turn to Dust [unl-070-219] kw={}
+   Give a gear [Temporary]. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Crescent Strike [unl-072-219] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a battlefield and an enemy unit there. Deal 4 to that unit and 1 to each other enemy unit there.
+## Deadly Flourish [unl-073-219] kw={"reaction":true}
+   Deal 3 to an enemy unit. When it dies this turn, play a Gold gear token exhausted. (It has "[Reaction][>] Kill this, [T]: [Add] [A].")
+## Smoke and Mirrors [unl-083-219] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Choose a unit you control and another unit you control at a different location. If at least one of them has [Temporary], move each to the other's location. Draw 1.
+## Concentrate [unl-091-219] kw={}
+   Draw 2. ~ [Level 6][>] This costs [2] less. (While you have 6+ XP, get the effect.) ~ [Level 11][>] This costs [4] less instead.
+## Call to Battle [unl-101-219] kw={}
+   Move a unit you control to a battlefield you control. Then, choose an opponent. They move a unit they control to the same battlefield.
+## Disposal Order [unl-103-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose one — ~ - Choose up to 3 cards from opponents' trashes. Their owners recycle them. ~ - Draw 1.
+## Repulse [unl-106-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a friendly unit at a battlefield. Counter an enemy spell or ability that chooses it and no other friendly unit.
+## Clash of Giants [unl-110-219] kw={}
+   Choose two units. They deal damage equal to their Mights to each other.
+## Isolate [unl-124-219] kw={}
+   Move an enemy unit from a battlefield to its base. Then, if there's an enemy unit alone at that battlefield, draw 1.
+## Star-Crossed [unl-128-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Return a friendly unit and an enemy unit to their owners' hands.
+## Existential Dread [unl-134-219] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ [Stun] an attacking enemy unit. If it's already stunned, return it to its owner's hand instead. (A stunned unit doesn't deal combat damage this turn.)
+## Bone Skewer [unl-139-219] kw={}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Choose a battlefield. An opponent reveals their hand. You may choose a unit from it. They play that unit to that battlefield, ignoring any and all costs. If they do, then do this: [Stun] it. (It doesn't deal combat damage this turn.)
+## Conscription [unl-140-219] kw={}
+   You may spend 5 XP as an additional cost to play this. ~ Choose an enemy unit at a battlefield with 3 [S] or less. If you paid the additional cost, choose any enemy unit at a battlefield instead. Take control of it, exhaust it, and recall it.
+## Heedless Resurrection [unl-142-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ As an additional cost to play this, kill a friendly unit. ~ Play a unit from your trash that costs no more Energy and no more Power than the killed unit, ignoring its cost.
+## Heroic Charge [unl-155-219] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give a friendly unit +1 [S] this turn and [Stun] an enemy unit at its location. (A stunned unit doesn't deal combat damage this turn.)
+## Shadow's Call [unl-165-219] kw={}
+   Choose a friendly unit without [Temporary]. Give it [Temporary]. Draw 2. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Undying Loyalty [unl-168-219] kw={}
+   This costs [2] less if you choose a Bird, Cat, Dog, or Poro. ~ Play a unit with cost no more than [2] and no more than [A] from your trash, ignoring its cost.
+## Tactical Retreat [unl-175-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a friendly unit. The next time it would die this turn, heal it, exhaust it, and recall it instead. (Send it to base. This isn't a move.)
+## The Ruination [unl-180-219] kw={}
+   Kill all units.
+## Thrill of the Hunt [unl-184-219] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Banish a friendly unit, then its owner plays it to any battlefield, ignoring its cost.
+## Moonfall [unl-198-219] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a battlefield where you have units. You may move up to one enemy unit to that battlefield. Then give enemy units there -2 [S] this turn.
+## Mirror Image [unl-200-219] kw={}
+   Choose a unit. Play a ready Reflection unit token to your base. Then do this: It becomes a copy of that unit. Give it [Temporary]. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Void Assault [unl-202-219] kw={}
+   Move a friendly unit, then move an enemy unit. (If they both move to a battlefield you don't control, you're the attacker.)
+## Keeper's Verdict [unl-204-219] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose an enemy unit at a battlefield. Its owner places it on the top or bottom of their Main Deck.
+## Against the Odds [sfd-001-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a friendly unit at a battlefield +2 [S] this turn for each enemy unit there.
+## Bushwhack [sfd-004-221] kw={}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Friendly units enter ready this turn. Play a Gold gear token exhausted.
+## Angle Shot [sfd-011-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a unit and an Equipment with the same controller. Attach that Equipment to that unit or detach that Equipment from that unit. Draw 1.
+## Desert's Call [sfd-031-221] kw={}
+   [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Play a 2 [S] Sand Soldier unit token.
+## Thwonk! [sfd-040-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Stun an attacking unit. (It doesn't deal combat damage this turn.)
+## Emperor's Divide [sfd-043-221] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Move any number of friendly units at a battlefield to their base.
+## Not So Fast [sfd-045-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Counter an enemy spell or ability that chooses a friendly unit or gear.
+## Frigid Touch [sfd-066-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Give a unit -2 [S] this turn.
+## Production Surge [sfd-076-221] kw={}
+   This costs [2] less if you control a Mech. ~ Play a 3 [S] Mech unit token to your base. ~ Draw 1.
+## Bellows Breath [sfd-080-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Repeat] [1][C] (You may pay the additional cost to repeat this spell's effect.) ~ Deal 1 to up to three units at the same location.
+## Premonition [sfd-087-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Draw 3.
+## Show of Strength [sfd-106-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Draw 1 for each of your [Mighty] units. (A unit is Mighty while it has 5+ [S].)
+## Strike Down [sfd-107-221] kw={}
+   Choose an equipped friendly unit. It deals damage equal to its Might to an enemy unit. Then detach an Equipment from it.
+## Here to Help [sfd-111-221] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ You may play a unit from hand to a battlefield you control, reducing its cost by [3].
+## Marching Orders [sfd-114-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Repeat] [3] (You may pay the additional cost to repeat this spell's effect.) ~ Choose a friendly unit anywhere and an enemy unit at a battlefield. They deal damage equal to their Mights to each other.
+## Called Shot [sfd-122-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ [Repeat] [C] (You may pay the additional cost to repeat this spell's effect.) ~ Look at the top 2 cards of your Main Deck. Draw one and recycle the other.
+## Temptation [sfd-129-221] kw={}
+   [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Move an enemy unit to a location where there's a unit with the same controller.
+## Factory Recall [sfd-135-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Return a gear to its owner's hand.
+## Switcheroo [sfd-145-221] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Swap the Mights of two units at the same battlefield this turn.
+## Downwell [sfd-147-221] kw={}
+   Return all units and gear to their owners' hands.
+## Bonds of Strength [sfd-151-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ [Repeat] [2] (You may pay the additional cost to repeat this spell's effect.) ~ Give two friendly units each +1 [S] this turn.
+## Guards! [sfd-154-221] kw={}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Play a 2 [M] Sand Soldier unit token. Then do this: You may pay [C] to ready it.
+## Deathgrip [sfd-163-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Kill a friendly unit. If you do, give +[M] equal to its Might to another friendly unit this turn. ~ Draw 1.
+## Rally the Troops [sfd-166-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ When a friendly unit is played this turn, buff it. (If it doesn't have a buff, it gets a +1 [S] buff.) ~ Draw 1.
+## Danger Zone [sfd-182-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ [Repeat] [1][C] (You may pay the additional cost to repeat this spell's effect.) ~ Give your Mechs +1 [S] this turn.
+## Relentless Pursuit [sfd-184-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Move a friendly unit. You may attach up to one Equipment with the same controller to it. This turn, that unit has "When I conquer, you may move me to my base."
+## Void Rush [sfd-188-221] kw={}
+   Reveal the top 2 cards of your Main Deck. You may banish one, then play it, reducing its cost by [2]. Draw any you didn't banish.
+## Counter Strike [sfd-194-221] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a unit. The next time that unit would be dealt damage this turn, prevent it. Draw 1.
+## Arise! [sfd-198-221] kw={}
+   Play a 2 [M] Sand Soldier unit token for each Equipment you control. Then do this: Ready up to two of them.
+## Arcane Shift [sfd-200-221] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Banish a friendly unit, then its owner plays it, ignoring its cost. Deal 3 to an enemy unit at a battlefield. Banish this.
+## Hostile Takeover [sfd-202-221] kw={}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ Take control of an enemy unit at a battlefield. Ready it. (Start a combat if other enemies are there. Otherwise, conquer.) ~ Lose control of that unit and recall it at end of turn. (Send it to base. This isn't a move.)
+## On the Hunt [sfd-204-221] kw={}
+   Ready your units.
+## Get Excited! [ogn-008-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Discard 1. Deal its Energy cost as damage to a unit at a battlefield. (Ignore its Power cost.)
+## Thermo Beam [ogn-022-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Kill all gear.
+## Blind Fury [ogn-025-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Each opponent reveals the top card of their Main Deck. Choose one and banish it, then play it, ignoring its cost. Then recycle the rest.
+## Shakedown [ogn-033-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose an enemy unit. Deal 6 to it unless its controller has you draw 2.
+## Charm [ogn-043-298] kw={}
+   Move an enemy unit.
+## En Garde [ogn-046-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a friendly unit +1 [S] this turn, then an additional +1 [S] this turn if it is the only unit you control there.
+## Meditation [ogn-048-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ As an additional cost to play this, you may exhaust a friendly unit. If you do, draw 2. Otherwise, draw 1.
+## Stand United [ogn-053-298] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Buff a friendly unit. Buffs give an additional +1 [S] to friendly units this turn. (To buff a unit, give it a +1 [S] buff if it doesn't already have one.)
+## Last Stand [ogn-069-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Double a friendly unit's Might this turn. Give it [Temporary]. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Mystic Reversal [ogn-080-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Gain control of a spell. You may make new choices for it.
+## Consult the Past [ogn-083-298] kw={"reaction":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Reaction] (Play any time, even before spells and abilities resolve.) ~ Draw 2.
+## Smoke Screen [ogn-093-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a unit -4 [S] this turn, to a minimum of 1 [S].
+## Sprite Call [ogn-094-298] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Play a ready 3 [S] Sprite unit token with [Temporary]. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Stupefy [ogn-095-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give a unit -1 [S] this turn, to a minimum of 1 [S]. Draw 1.
+## Portal Rescue [ogn-102-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Banish a friendly unit, then its owner plays it to their base, ignoring its cost.
+## Retreat [ogn-104-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Return a friendly unit to its owner's hand. Its owner channels 1 rune exhausted.
+## Singularity [ogn-105-298] kw={}
+   Deal 6 to each of up to two units.
+## Convergent Mutation [ogn-108-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a friendly unit. This turn, increase its Might to the Might of another friendly unit.
+## Progress Day [ogn-114-298] kw={}
+   Draw 4.
+## Promising Future [ogn-115-298] kw={}
+   Each player looks at the top 5 cards of their Main Deck, banishes one of them, then recycles the rest. Starting with the next player, each player plays those cards, ignoring Energy costs. (They must still pay Power costs.)
+## Time Warp [ogn-122-298] kw={}
+   Take a turn after this one. Banish this.
+## Cannon Barrage [ogn-127-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Deal 2 to all enemy units in combat.
+## Challenge [ogn-128-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a friendly unit and an enemy unit. They deal damage equal to their Mights to each other.
+## Confront [ogn-129-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Units you play this turn enter ready. Draw 1.
+## Catalyst of Aeons [ogn-138-298] kw={}
+   Channel 2 runes exhausted. If you couldn't channel 2 runes this way, draw 1.
+## Spoils of War [ogn-144-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ If an enemy unit has died this turn, this costs [2] less. ~ Draw 2.
+## Unyielding Spirit [ogn-145-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Prevent all spell and ability damage this turn.
+## Wallop [ogn-146-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ As you play this, you may spend a buff as an additional cost. If you do, ignore this spell's cost. ~ Ready a unit.
+## Overt Operation [ogn-153-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ For each friendly unit, you may spend its buff to ready it. Then buff all friendly units. (Each one that doesn't have a buff gets a +1 [S] buff.)
+## Sabotage [ogn-156-298] kw={}
+   Choose an opponent. They reveal their hand. Choose a non-unit card from it, and recycle that card.
+## Fight or Flight [ogn-168-298] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Move a unit from a battlefield to its base.
+## Gust [ogn-169-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Return a unit at a battlefield with 3 [S] or less to its owner's hand.
+## Morbid Return [ogn-170-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Return a unit from your trash to your hand.
+## Ride the Wind [ogn-173-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Move a friendly unit and ready it.
+## Acceptable Losses [ogn-179-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Each player kills one of their gear.
+## Fading Memories [ogn-180-298] kw={}
+   Give a unit at a battlefield or a gear [Temporary]. (Kill it at the start of its controller's Beginning Phase, before scoring.)
+## Stacked Deck [ogn-183-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Look at the top 3 cards of your Main Deck. Put 1 into your hand and recycle the rest.
+## The Harrowing [ogn-198-298] kw={}
+   Play a unit from your trash, ignoring its Energy cost. (You must still pay its Power cost.)
+## Invert Timelines [ogn-201-298] kw={}
+   Each player discards their hand, then draws 4.
+## Possession [ogn-203-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose an enemy unit at a battlefield. Take control of it and recall it. (Send it to your base. This isn't a move.)
+## Back to Back [ogn-206-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Give two friendly units each +2 [S] this turn.
+## Cull the Weak [ogn-209-298] kw={}
+   Each player kills one of their units.
+## Facebreaker [ogn-220-298] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Stun a friendly unit and an enemy unit at the same battlefield. (They don't deal combat damage this turn.)
+## Imperial Decree [ogn-221-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ When any unit takes damage this turn, kill it.
+## Salvage [ogn-224-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ You may kill up to one gear. Draw 1.
+## Grand Strategem [ogn-233-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give friendly units +5 [S] this turn.
+## King's Edict [ogn-237-298] kw={}
+   Starting with the next player, each other player chooses a unit you don't control that hasn't been chosen for this spell. Kill those units.
+## Divine Judgment [ogn-244-298] kw={}
+   Each player chooses 2 units, 2 gear, 2 runes, and 2 cards in their hands. Recycle the rest.
+## Stormbringer [ogn-250-298] kw={}
+   Choose a friendly unit in your base. Deal damage equal to its Might to all enemy units at a battlefield, then move your unit there.
+## Noxian Guillotine [ogn-254-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Choose a unit. Kill it the next time it takes damage this turn. ~ [Legion] — Kill it now instead. (Get the effect if you've played another card this turn.)
+## Fox-Fire [ogn-256-298] kw={"action":true}
+   [Hidden] (Hide now for [A] to react with later for [0].) ~ [Action] (Play on your turn or in showdowns.) ~ Kill any number of units at a battlefield with total Might 4 or less.
+## Dragon's Rage [ogn-258-298] kw={}
+   Move an enemy unit. Then do this: Choose another enemy unit at its destination. They deal damage equal to their Mights to each other.
+## Zenith Blade [ogn-262-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Stun an enemy unit at a battlefield. You may move a friendly unit to that enemy unit's battlefield. (A stunned unit doesn't deal combat damage this turn.)
+## Guerilla Warfare [ogn-264-298] kw={}
+   Return up to two cards with [Hidden] from your trash to your hand. You can hide ignoring costs this turn.
+## Siphon Power [ogn-266-298] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a battlefield. Give friendly units there +1 [S] this turn and enemy units there -1 [S] this turn, to a minimum of 1 [S].
+## Bullet Time [ogn-268-298] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Pay any amount of [C] to deal that much damage to all enemy units at a battlefield.
+## Showstopper [ogn-270-298] kw={}
+   Buff a friendly unit in your base, then move it to a battlefield. (If it doesn't have a buff, it gets a +1 [S] buff.)
+## Firestorm [ogs-002-024] kw={}
+   Deal 3 to all enemy units at a battlefield.
+## Gentlemen's Duel [ogs-008-024] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give a friendly unit +3 [S] this turn. Then choose an enemy unit. They deal damage equal to their Mights to each other.
+## Flash [ogs-011-024] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Move up to 2 friendly units to base.
+## Recruit the Vanguard [ogs-015-024] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Play four 1 [S] Recruit unit tokens. (They can be played to your base or to battlefields you control.)
+## Highlander [ogs-020-024] kw={"reaction":true}
+   [Reaction] (Play any time, even before spells and abilities resolve.) ~ Choose a friendly unit. The next time it would die this turn, heal it, exhaust it, and recall it instead. (Send it to base. This isn't a move.)
+## Decisive Strike [ogs-024-024] kw={"action":true}
+   [Action] (Play on your turn or in showdowns.) ~ Give friendly units +2 [S] this turn.

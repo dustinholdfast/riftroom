@@ -12,14 +12,14 @@ const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
 
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
-interface GameUnit { iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; tankT: boolean; assaultT: number; cantMove: boolean }
+interface GameUnit { iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
 interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface ChainItem { id: string; code: string; name: string; ownerId: string; fx?: unknown[]; targetIid?: string }
 interface Showdown { bfIdx: number; starterId: string; focusId: string; passed: number }
 interface GameState { status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[]; chain: ChainItem[]; showdown: Showdown | null; awaiting: string[] }
-interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; set?: string; type: string; energy: number | null; power: number | null; might: number | null; domains: string[]; kw?: Record<string, unknown>; fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean }[]; needUnit?: boolean; unitScope?: string; needBf?: boolean; addCost?: boolean;  act?: { energy: number; exhaust: boolean; fx?: { k: string; n?: number; bf?: boolean }[]; needUnit?: boolean; unitScope?: string }; ability?: string; imageUrl?: string }
+interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; set?: string; type: string; energy: number | null; power: number | null; might: number | null; domains: string[]; kw?: Record<string, unknown>;    fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean; gear?: boolean; cantMove?: boolean; maxMight?: number; might?: number; nFromMight?: boolean }[]; needUnit?: boolean; unitScope?: string; needBf?: boolean; addCost?: boolean;  act?: { energy: number; exhaust: boolean; fx?: { k: string; n?: number; bf?: boolean }[]; needUnit?: boolean; unitScope?: string }; ability?: string; imageUrl?: string }
 type Defs = Record<string, CardRow>;
 let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
@@ -457,6 +457,8 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
       if (fxList?.some((f) => f.bf) && !atBf(u)) return false;
       const dom = targeting.forLegend ? undefined : spellDef?.fx?.find((f) => f.dom)?.dom;
       if (dom && !(defs[u.code]?.domains || []).includes(dom)) return false;
+      const maxMight = !targeting.forLegend ? spellDef?.fx?.find((f) => f.maxMight)?.maxMight : undefined;
+      if (maxMight !== undefined && (defs[u.code]?.might ?? 0) + (u.buffT || 0) > maxMight) return false;
       return true;
     }
     return false;

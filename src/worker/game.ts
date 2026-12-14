@@ -9,18 +9,24 @@
 // Out of scope (next milestone): spell/gear effects, Legend abilities, Champion
 // Zone, Hidden cards, Stun application (keyword parsed but nothing applies it).
 import cardDb from '../../data/cards.json';
+import spellFxOverrides from '../../data/spell-fx.json';
 
 export interface CardDef {
   code: string; name: string; subtitle?: string; fullName?: string; set?: string;
   type: string; energy: number | null; power: number | null; might: number | null;
   domains: string[]; kw: { hunt?: number; assault?: number; tank?: boolean; shield?: number; deploy?: boolean; action?: boolean; reaction?: boolean };
-  fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean; gear?: boolean; cantMove?: boolean }[];
+  fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean; gear?: boolean; cantMove?: boolean; maxMight?: number; might?: number; nFromMight?: boolean }[];
   needUnit?: boolean; unitScope?: string; needBf?: boolean; addCost?: boolean;
   act?: { energy: number; exhaust: boolean; fx: ChainItem['fx']; needUnit?: boolean; unitScope?: string };
   ability?: string;
   imageUrl?: string;
 }
 const DB = new Map<string, CardDef>((cardDb as unknown as CardDef[]).map((c) => [c.code, c]));
+// Spells parsed from raw ability text after the original vendoring: merge fx + targeting metadata.
+for (const [code, parsed] of Object.entries(spellFxOverrides as Record<string, { fx: CardDef['fx']; needUnit?: boolean; unitScope?: string; needBf?: boolean }>)) {
+  const def = DB.get(code);
+  if (def && !(def.fx || []).length) Object.assign(def, parsed);
+}
 export const cardDef = (code: string): CardDef | undefined => DB.get(code);
 
 export const VICTORY_SCORE = 8; // rule: Victory Score is 8 in a Duel
@@ -34,6 +40,7 @@ export interface GameUnit {
   iid: string; code: string; name: string; imageUrl?: string;
   ownerId: string; damage: number; exhausted: boolean; stunned: boolean;
   buffT: number; shieldT: number; // temporary until end of turn (spells)
+  mightSetT?: number; preventT?: number;
   tankT: boolean; assaultT: number; cantMove: boolean;
 }
 export interface ChainItem {
@@ -95,10 +102,22 @@ const playerUnitsAt = (s: GameState, bfIdx: number, userId: string): GameUnit[] 
 /** Effective Might: base + Shield keyword/temp while defending at a battlefield + temp buffs. */
 function effectiveMight(u: GameUnit, defending: boolean): number {
   const def = cardDef(u.code);
-  let m = def?.might ?? 0;
+  let m = u.mightSetT !== undefined ? u.mightSetT : (def?.might ?? 0);
   if (defending) m += (def?.kw.shield ?? 0) + (u.shieldT || 0);
   m += u.buffT || 0;
   return Math.max(0, m);
+}
+/** Central damage entry point: Prevention pools absorb damage before it sticks. */
+function applyDamage(s: GameState, u: GameUnit, n: number): void {
+  let dmg = n;
+  const prev = u.preventT || 0;
+  if (prev > 0 && dmg > 0) {
+    const used = Math.min(prev, dmg);
+    u.preventT = prev - used;
+    dmg -= used;
+    if (used > 0) log(s, `${u.name} prevents ${used} damage.`);
+  }
+  if (dmg > 0) u.damage += dmg;
 }
 function assaultBonus(u: GameUnit): number {
   const def = cardDef(u.code);
@@ -251,7 +270,7 @@ export function endTurn(s: GameState, userId: string): string | null {
   // Ending Phase: every unit on the board heals, rune pools empty, pass turn.
   // (Runes do NOT ready here — they ready in the controller's own Awaken Phase.)
   // Temporary spell effects expire: buffs, granted Shield and Stun end.
-  const clearTemp = (u: GameUnit) => { u.damage = 0; u.buffT = 0; u.shieldT = 0; u.stunned = false; u.tankT = false; u.assaultT = 0; u.cantMove = false; };
+  const clearTemp = (u: GameUnit) => { u.damage = 0; u.buffT = 0; u.shieldT = 0; u.stunned = false; u.tankT = false; u.assaultT = 0; u.cantMove = false; u.mightSetT = undefined; u.preventT = undefined; };
   for (const bf of s.battlefields) bf.units.forEach(clearTemp);
   Object.values(s.players).forEach((p) => {
     p.base.forEach(clearTemp);
@@ -327,7 +346,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
 function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUnit | undefined, extras?: { bfIdx?: number | null; discardIid?: string; chainTarget?: ChainItem }): void {
   const p = s.players[userId];
   for (const fx of def.fx || []) {
-    const needsT = ['dmg', 'kill', 'bounce', 'stun', 'buff', 'shield', 'heal', 'banish', 'ready', 'assault', 'tank', 'moveHome'].includes(fx.k);
+    const needsT = ['dmg', 'kill', 'banish', 'buff', 'shield', 'stun', 'heal', 'ready', 'assault', 'tank', 'moveHome', 'move', 'mightSet', 'mightDouble', 'prevent', 'banishThenReturn', 'banishOrBounce', 'killLow', 'dmgFromShield', 'debuffPerExhausted', 'buffPerTags'].includes(fx.k);
     if (needsT && !target) continue;
     switch (fx.k) {
       case 'dmg': {
@@ -336,7 +355,7 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
         if (!loc) break;
         if (fx.dom && !(cardDef(loc.u.code)?.domains || []).includes(fx.dom)) { log(s, `${loc.u.name} is not ${fx.dom} — no effect.`); break; }
         const n = fx.n ?? 0;
-        loc.u.damage += n;
+        applyDamage(s, loc.u, n);
         log(s, `${def.name} deals ${n} damage to ${loc.u.name}.`);
         if (loc.u.damage >= effectiveMight(loc.u, loc.ownerId !== userId)) killUnit(s, loc);
         break;
@@ -360,10 +379,82 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
         if (!target) break;
         const loc = locateUnit(s, target.iid);
         if (!loc) break;
+        if (fx.dom && !(cardDef(loc.u.code)?.domains || []).includes(fx.dom)) { log(s, `${loc.u.name} is not ${fx.dom} — no effect.`); break; }
         loc.remove();
         s.players[loc.ownerId].trash.push(loc.u);
         log(s, `${def.name} banishes ${loc.u.name}.`);
         if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+        break;
+      }
+      case 'banishThenReturn': {
+        if (!target) break;
+        const loc = locateUnit(s, target.iid);
+        if (!loc) break;
+        const owner = s.players[loc.ownerId];
+        loc.remove();
+        loc.u.damage = 0; loc.u.exhausted = false;
+        owner.base.push(loc.u);
+        log(s, `${def.name} banishes ${loc.u.name}, then it returns to ${owner.name}'s base.`);
+        if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+        break;
+      }
+      case 'banishOrBounce': {
+        if (!target) break;
+        const loc = locateUnit(s, target.iid);
+        if (!loc) break;
+        if (effectiveMight(loc.u, loc.ownerId !== userId) <= (fx.n ?? 3)) {
+          loc.remove();
+          s.players[loc.ownerId].trash.push(loc.u);
+          log(s, `${def.name} banishes ${loc.u.name} (Might ${fx.n} or less).`);
+          if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+        } else {
+          loc.remove();
+          s.players[loc.ownerId].hand.push(loc.u);
+          log(s, `${def.name} returns ${loc.u.name} to its owner's hand (too strong to banish).`);
+          if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+        }
+        break;
+      }
+      case 'killLow': {
+        if (!target) break;
+        const loc = locateUnit(s, target.iid);
+        if (!loc) break;
+        if (effectiveMight(loc.u, loc.ownerId !== userId) > (fx.n ?? 3)) { log(s, `${loc.u.name} has more than ${fx.n} Might — it survives.`); break; }
+        log(s, `${def.name} kills ${loc.u.name} (Might ${fx.n} or less).`);
+        killUnit(s, loc);
+        break;
+      }
+      case 'killAll': {
+        const all = [...s.battlefields.flatMap((b) => b.units.map((u) => ({ u, b: b.units }))), ...Object.values(s.players).flatMap((pl) => pl.base.map((u) => ({ u, b: pl.base })))]
+          .filter((x) => x.u.ownerId !== undefined);
+        for (const { u, b } of all) {
+          const loc = locateUnit(s, u.iid);
+          if (!loc) continue;
+          log(s, `${def.name} kills ${u.name}.`);
+          killUnit(s, loc);
+        }
+        break;
+      }
+      case 'bounceAll': {
+        for (const pl of Object.values(s.players)) {
+          for (const u of [...pl.base]) {
+            const loc = locateUnit(s, u.iid);
+            if (!loc) continue;
+            loc.remove();
+            pl.hand.push(loc.u);
+            log(s, `${def.name} returns ${u.name} to ${pl.name}'s hand.`);
+          }
+        }
+        for (const bf of s.battlefields) {
+          for (const u of [...bf.units]) {
+            const loc = locateUnit(s, u.iid);
+            if (!loc) continue;
+            loc.remove();
+            s.players[loc.ownerId].hand.push(loc.u);
+            log(s, `${def.name} returns ${u.name} to ${s.players[loc.ownerId].name}'s hand.`);
+          }
+          updateControl(s, s.battlefields.indexOf(bf));
+        }
         break;
       }
       case 'buff': {
@@ -417,7 +508,7 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
         let rem = (fx.n ?? 0) - share * bf.units.length;
         for (const u of bf.units) {
           const dmg = share + (rem-- > 0 ? 1 : 0);
-          u.damage += dmg;
+          applyDamage(s, u, dmg);
           log(s, `${def.name} deals ${dmg} damage to ${u.name}.`);
         }
         const dead = bf.units.filter((u) => u.damage >= effectiveMight(u, u.ownerId !== userId));
@@ -432,7 +523,7 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
           for (const u of [...pl.base]) {
             const loc = locateUnit(s, u.iid);
             if (!loc) continue;
-            u.damage += fx.n ?? 0;
+            applyDamage(s, u, fx.n ?? 0);
             log(s, `${def.name} deals ${fx.n} damage to ${u.name} at ${pl.name}'s base.`);
             if (u.damage >= effectiveMight(u, false)) killUnit(s, loc);
           }
@@ -447,8 +538,81 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
       }
       case 'assault': {
         if (!target) break;
-        target.assaultT += fx.n ?? 0;
-        log(s, `${def.name} gives ${target.name} [Assault ${fx.n}] this turn.`);
+        const n = fx.nFromMight ? effectiveMight(target, false) : (fx.n ?? 0);
+        target.assaultT += n;
+        log(s, `${def.name} gives ${target.name} [Assault ${n}] this turn.`);
+        break;
+      }
+      case 'mightSet': {
+        if (!target) break;
+        target.mightSetT = fx.n ?? 0;
+        log(s, `${def.name} sets ${target.name}'s base Might to ${fx.n} this turn.`);
+        break;
+      }
+      case 'mightDouble': {
+        if (!target) break;
+        const base = target.mightSetT !== undefined ? target.mightSetT : (cardDef(target.code)?.might ?? 0);
+        target.mightSetT = base * 2;
+        log(s, `${def.name} doubles ${target.name}'s Might this turn (now ${target.mightSetT}).`);
+        break;
+      }
+      case 'prevent': {
+        if (!target) break;
+        target.preventT = (target.preventT || 0) + (fx.n ?? 0);
+        log(s, `${def.name} prevents the next ${fx.n} damage that would be dealt to ${target.name} this turn.`);
+        break;
+      }
+      case 'tokenUnits': {
+        const n = fx.n ?? 1;
+        const might = fx.might ?? 1;
+        for (let i = 0; i < n; i++) {
+          p.base.push({ iid: crypto.randomUUID(), code: 'token-recruit', name: `Recruit (${might})`, ownerId: userId, damage: 0, exhausted: true, stunned: false, buffT: 0, shieldT: 0, mightSetT: might, tankT: false, assaultT: 0, cantMove: false });
+        }
+        log(s, `${def.name} plays ${n} ${might} Might token unit(s) to ${p.name}'s base.`);
+        break;
+      }
+      case 'drawPerBf': {
+        const mine = s.battlefields.filter((b) => b.controllerId === userId).length;
+        drawCards(s, userId, 1 + mine);
+        log(s, `${def.name} draws 1 + ${mine} for controlled battlefields.`);
+        break;
+      }
+      case 'debuffPerExhausted': {
+        if (!target) break;
+        const n = -Object.values(s.players).filter((pl) => pl.userId === userId).flatMap((pl) => [...pl.base, ...pl.runesBoard]).filter((x) => x.exhausted).length;
+        target.buffT += n;
+        log(s, `${def.name} gives ${target.name} ${n} Might this turn (${Math.abs(n)} exhausted units).`);
+        break;
+      }
+      case 'buffPerTags': {
+        if (!target) break;
+        target.buffT += fx.n ?? 0;
+        log(s, `${def.name} gives ${target.name} +${fx.n} Might this turn.`);
+        break;
+      }
+      case 'dmgFromShield': {
+        if (!target) break;
+        const loc = locateUnit(s, target.iid);
+        if (!loc) break;
+        const source = Object.values(s.players).flatMap((pl) => [...pl.base, ...s.battlefields.flatMap((b) => b.units)]).find((u) => u.ownerId === userId && (u.shieldT || 0) > 0);
+        if (!source) { log(s, `${def.name} finds no shielded friendly unit — no damage.`); break; }
+        const n = source.shieldT;
+        applyDamage(s, loc.u, n);
+        log(s, `${def.name} deals ${n} damage (from ${source.name}'s Shield) to ${loc.u.name}.`);
+        if (loc.u.damage >= effectiveMight(loc.u, loc.ownerId !== userId)) killUnit(s, loc);
+        break;
+      }
+      case 'move': {
+        if (!target) break;
+        const loc = locateUnit(s, target.iid);
+        if (!loc) break;
+        const owner = s.players[loc.ownerId];
+        const dest = extras?.bfIdx != null ? s.battlefields[extras.bfIdx] : null;
+        loc.remove();
+        if (dest) { dest.units.push(loc.u); log(s, `${def.name} moves ${loc.u.name} to ${dest.name}.`); }
+        else { owner.base.push(loc.u); log(s, `${def.name} moves ${loc.u.name} to ${owner.name}'s base.`); }
+        if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+        if (dest) updateControl(s, extras!.bfIdx!);
         break;
       }
       case 'bounce': {
@@ -605,6 +769,8 @@ export function playCard(s: GameState, userId: string, iid: string, bfIdx: numbe
       if (def.unitScope === 'friendly' && loc.ownerId !== userId) return `${def.name} needs a friendly unit.`;
       if (def.unitScope === 'enemy' && loc.ownerId === userId) return `${def.name} needs an enemy unit.`;
       if (def.fx.some((f) => f.bf) && loc.fromBf === null) return `${def.name} can only target a unit at a battlefield.`;
+      const maxMight = def.fx.find((f) => f.maxMight)?.maxMight;
+      if (maxMight !== undefined && effectiveMight(loc.u, false) > maxMight) return `${def.name} needs a unit with ${maxMight} Might or less.`;
       target = loc.u;
     }
     if (def.needBf && (bfIdx === null || !s.battlefields[bfIdx])) return `${def.name} needs a battlefield — pick one.`;
@@ -860,7 +1026,7 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
       if (left <= 0) break;
       const need = effectiveMight(t, defending) - t.damage;
       const give = Math.min(need, left); // must give lethal before moving on (Tank first)
-      t.damage += give;
+      applyDamage(s, t, give);
       left -= give;
     }
   };

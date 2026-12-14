@@ -27,6 +27,9 @@ if (bfIdx >= 0 && poro && g.activePlayer === 'HUMAN') {
   console.log('attack:', err ?? 'ok', 'showdown:', JSON.stringify(g.showdown));
   if (g.showdown) {
     if (g.showdown.focusId === 'HUMAN') console.log('human passes focus:', passPriority(g, 'HUMAN') ?? 'ok');
+    // Force a Block into the bot's hand + ready runes so the reaction is testable
+    const blockDef = botDeckCards('hard').map((c) => c.name === 'Block' ? c : null).find(Boolean);
+    if (blockDef) g.players[BOT_ID].hand.push({ iid: 'test-block', code: blockDef.code, name: 'Block', ownerId: BOT_ID, damage: 0, exhausted: false, stunned: false, buffT: 0, shieldT: 0, tankT: false, assaultT: 0, cantMove: false });
     for (let i = 0; i < 15; i++) { const a = botStep(g, 'hard'); if (!a) break; console.log('bot:', a); }
   }
 }
