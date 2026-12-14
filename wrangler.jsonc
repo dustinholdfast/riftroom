@@ -3,6 +3,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "riftroom",
+  "send_email": [
+    { "name": "MAIL", "allowed_sender_addresses": ["no-reply@riftroom.dustinperkins.net"] }
+  ],
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "91205", "simple": { "limit": 10, "period": 60 } }
+  ],
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-06-01",
   "assets": {

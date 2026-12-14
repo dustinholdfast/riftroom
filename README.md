@@ -8,7 +8,7 @@ An unofficial fan-made **Riftbound (League of Legends TCG) online simulator** â€
 
 - **Frontend:** React + Vite SPA, served as Workers static assets
 - **Backend:** Cloudflare Worker (plain TypeScript, no framework)
-- **Auth:** self-built email-code sign-in (D1-stored hashed codes, HMAC-signed HttpOnly session cookies). Email delivery is pluggable â€” until a mailer is configured, the code is returned to the client (`devCode`).
+- **Auth:** Cloudflare Email Sending delivers single-use sign-in codes. Configure the MAIL and AUTH_LIMIT bindings and COOKIE_SECRET. The local integration test uses a simulated mailbox. Run it with `node tests/social.mjs`.
 - **Realtime:** one Durable Object per room (`RoomDO`), WebSocket with hibernation API, connection tags for identity across eviction
 - **Data:** D1 (`riftroom-db`) for users, auth codes, sessions, decks, room registry
 - **Card data:** 1,407 cards from [LouisCourrian/riftbound-cards](https://github.com/LouisCourrian/riftbound-cards) (Riot fan-policy compliant), trimmed to `web/public/cards.json`; card art hotlinks Riot's official CDN

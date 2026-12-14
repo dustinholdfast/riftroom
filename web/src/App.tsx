@@ -102,17 +102,17 @@ function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [codeSent, setCodeSent] = useState(false);
-  const [devCode, setDevCode] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function requestCode() {
     setBusy(true); setError('');
     try {
-      const d = (await api.requestCode(email)) as { ok: boolean; devCode?: string };
+      const d = (await api.requestCode(email)) as { sent: boolean };
       setCodeSent(true);
-      setDevCode(d.devCode ?? null);
-      if (d.devCode) setCode(d.devCode);
+      if (d.sent) setCode('');
+      setNotice(d.sent ? 'Check your inbox. The code expires in 10 minutes.' : 'Use the latest email or wait 45 seconds before resending.');
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   }
@@ -132,7 +132,7 @@ function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void
         <h2>Sign in</h2>
         <p className="note">Email code sign-in — no password.</p>
         <label className="fld">Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          <input type="email" disabled={busy} autoComplete="email" value={email} onChange={(e) => {setEmail(e.target.value);setCodeSent(false);setCode('');setError('')}} placeholder="you@example.com" />
         </label>
         {codeSent && (
           <>
@@ -140,9 +140,9 @@ function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your table name" maxLength={32} />
             </label>
             <label className="fld">6-digit code
-              <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} inputMode="numeric" />
+              <input autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g,''))} maxLength={6} inputMode="numeric" />
             </label>
-            {devCode && <p className="note">Email delivery isn't configured yet — your code is <b>{devCode}</b>.</p>}
+            <p className="note" role="status">{notice}</p>
           </>
         )}
         <div className="error">{error}</div>

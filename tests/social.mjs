@@ -4,11 +4,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const bundle = await build({
-  entryPoints: ['src/worker/index.ts'],
+  stdin: {resolveDir:process.cwd(), contents:`
+    import app, {RoomDO} from './src/worker/index.ts';
+    export {RoomDO};
+    export default {fetch(req,env,ctx){
+      env.AUTH_LIMIT={limit:async()=>({success:true})};
+      env.MAIL={send:async message=>{
+        if(message.to==='fail@example.test')throw Error('delivery failed');
+        await env.OUTBOX.fetch('https://test.invalid/',{method:'POST',body:JSON.stringify(message)});
+      }};
+      return app.fetch(req,env,ctx);
+    }};
+  `},
   bundle: true,
   format: 'esm',
   write: false,
 });
+const mailbox = new Map();
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     workers: [
@@ -18,6 +30,11 @@ const mf = new Miniflare(
         script: bundle.outputFiles[0].text,
         compatibilityDate: '2026-06-01',
         bindings: { COOKIE_SECRET: 'local-test-only' },
+        serviceBindings: {OUTBOX:async req=>{
+          const {to,text}=await req.json();
+          mailbox.set(to,text.match(/\d{6}/)[0]);
+          return new Response('ok');
+        }},
         d1Databases: ['DB'],
         durableObjects: { ROOM: { className: 'RoomDO', useSQLite: true } },
       },
@@ -32,9 +49,13 @@ const api = (path, cookie = '', body, upgrade = false) =>
   });
 async function login(name) {
   const email = name + '@example.test';
-  const { devCode } = await (await api('auth/request-code', '', { email })).json();
-  const res = await api('auth/verify', '', { email, code: devCode, name });
+  assert.deepEqual(await (await api('auth/request-code', '', { email })).json(),{ok:true,sent:true});
+  const code=mailbox.get(email.toLowerCase());
+  assert.match(code,/^\d{6}$/);
+  assert.deepEqual(await (await api('auth/request-code', '', { email })).json(),{ok:true,sent:false});
+  const res = await api('auth/verify', '', { email, code, name });
   assert.equal(res.status, 200);
+  assert.equal((await api('auth/verify','',{email,code,name})).status,400);
   return res.headers.get('set-cookie').split(';')[0];
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,6 +75,8 @@ try {
   const db = await mf.getD1Database('DB');
   for (const sql of readFileSync('schema.sql', 'utf8').split(';'))
     if (sql.trim()) await db.prepare(sql).run();
+  assert.equal((await api('auth/request-code','',{email:'fail@example.test'})).status,503);
+  assert.equal(await db.prepare('SELECT email FROM auth_codes').first(),null);
   const host = await login('Host'),
     guest = await login('Guest'),
     viewer = await login('Viewer');
