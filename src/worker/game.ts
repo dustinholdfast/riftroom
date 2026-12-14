@@ -66,6 +66,8 @@ export interface GameState {
   showdown: Showdown | null;
   awaiting: string[]; // players who may act on the chain before the newest item resolves
   spellsPlayed: Record<string, number>;
+  /** Transient per-turn bot budget (plays/moves this turn) — reset whenever the turn number changes. */
+  botTurn?: { turn: number; plays: number; moves: number };
 }
 export type ZoneName = 'hand' | 'deck' | 'trash' | 'battlefield';
 

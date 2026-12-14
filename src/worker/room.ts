@@ -8,7 +8,9 @@ export interface CardInstance {
   faceDown?: boolean;
 }
 import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
-import { BOT_ID, BOT_NAME, botDeckCards, botStep } from './bot';
+import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from './bot';
+
+const asLevel = (v: unknown): BotLevel => (v === 'easy' || v === 'hard' ? v : 'normal');
 
 export interface Zone { cards: CardInstance[] }
 
@@ -17,6 +19,7 @@ export interface PlayerState {
   name: string;
   online: boolean;
   isBot?: boolean;
+  botLevel?: BotLevel;
   deck: Zone;
   hand: Zone;
   battlefield: Zone;
@@ -322,13 +325,14 @@ export class RoomDO implements DurableObject {
         if (!s) break;
         if (this.game?.status === 'playing') { this.replyErr(ws, 'Finish the current game first (or restart it) to add a bot.'); break; }
         if (s.players[BOT_ID]) { this.replyErr(ws, 'Riftbot is already in this room.'); break; }
+        const level = asLevel(msg.level);
         s.players[BOT_ID] = {
-          id: BOT_ID, name: BOT_NAME, online: true, isBot: true,
-          deck: { cards: botDeckCards().map((c) => ({ iid: crypto.randomUUID(), ...c })) },
+          id: BOT_ID, name: BOT_NAME[level], online: true, isBot: true, botLevel: level,
+          deck: { cards: botDeckCards(level).map((c) => ({ iid: crypto.randomUUID(), ...c })) },
           hand: { cards: [] }, battlefield: { cards: [] }, trash: { cards: [] }, resources: { cards: [] }, legend: { cards: [] },
         };
-        this.decks.set(BOT_ID, botDeckCards());
-        this.pushLog(`${BOT_NAME} joins as a bot opponent.`);
+        this.decks.set(BOT_ID, botDeckCards(level));
+        this.pushLog(`${BOT_NAME[level]} (level: ${level}) joins as a bot opponent.`);
         this.broadcast(this.snapshot());
         // One click: seed the bot into a fresh game immediately.
         const seats = this.gamePlayers();
@@ -446,8 +450,9 @@ export class RoomDO implements DurableObject {
   /** Let the bot catch up (one action per loop) before pushing the final state to clients. */
   private commitGame(): void {
     if (this.game) {
+      const level = asLevel(this.state?.players[BOT_ID]?.botLevel);
       for (let i = 0; i < 15; i++) {
-        if (!botStep(this.game)) break;
+        if (!botStep(this.game, level)) break;
       }
     }
     this.broadcastGame();

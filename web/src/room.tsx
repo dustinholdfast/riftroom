@@ -5,7 +5,7 @@ import { api, roomWsUrl } from './api';
 // ---- Room/tabletop state (freeform mode) ----
 interface CardInstance { iid: string; code: string; name: string; imageUrl?: string; faceDown?: boolean }
 interface Zone { cards: CardInstance[] }
-interface PlayerState { id: string; name: string; online: boolean; isBot?: boolean; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
+interface PlayerState { id: string; name: string; online: boolean; isBot?: boolean; botLevel?: string; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
 interface RoomState { code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
 type ZoneName = 'deck' | 'hand' | 'battlefield' | 'trash' | 'resources' | 'legend';
 const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 'legend'];
@@ -36,6 +36,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   const [game, setGame] = useState<GameState | null>(null);
   const [connected, setConnected] = useState(false);
   const [chatText, setChatText] = useState('');
+  const [botLevel, setBotLevel] = useState<'easy' | 'normal' | 'hard'>('normal');
   const [error, setError] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
   const deckRef = useRef<DeckCard[] | null>(null);
@@ -108,7 +109,14 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         <div className="row">
           {!game && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
           {(!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
-            <button className="primary" onClick={() => send({ type: 'game_add_bot' })}>⚔ Play vs bot</button>
+            <span className="row" style={{ gap: 6 }}>
+              <select className="input" style={{ width: 120, padding: '6px 8px' }} value={botLevel} onChange={(e) => setBotLevel(e.target.value as 'easy' | 'normal' | 'hard')}>
+                <option value="easy">Easy bot</option>
+                <option value="normal">Normal bot</option>
+                <option value="hard">Elite bot</option>
+              </select>
+              <button className="primary" onClick={() => send({ type: 'game_add_bot', level: botLevel })}>⚔ Play vs bot</button>
+            </span>
           )}
           {game && <button onClick={() => send({ type: 'game_start' })}>Restart game</button>}
           {game && (
