@@ -21,8 +21,8 @@ export const api = {
     fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then(j) as Promise<{ ok: boolean; code: string }>,
   getRoom: (code: string) => fetch(`/api/rooms/${code}`).then(j) as Promise<{ ok: boolean; room: { code: string; host_user_id: string } }>,
   decks: () => fetch('/api/decks').then(j) as Promise<{ decks: Deck[] }>,
-  saveDeck: (name: string, cards: DeckCard[], rawText: string) =>
-    fetch('/api/decks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, cards, rawText }) }).then(j) as Promise<{ ok: true; deck: Deck }>,
+  saveDeck: (name: string, cards: DeckCard[], rawText: string, id?: string) =>
+    fetch('/api/decks', { method: id ? 'PUT' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name, cards, rawText }) }).then(j) as Promise<{ ok: true; deck: Deck }>,
 };
 
 export const roomWsUrl = (code: string, name: string, deck: DeckCard[] | null): string => {

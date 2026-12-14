@@ -65,13 +65,20 @@ export default {
         const { results } = await env.DB.prepare('SELECT id, name, cards_json, created_at FROM decks WHERE user_id = ? ORDER BY created_at DESC LIMIT 50').bind(u.id).all<{ id: string; name: string; cards_json: string; created_at: number }>();
         return json({ decks: (results || []).map((r) => ({ id: r.id, name: r.name, cards: JSON.parse(r.cards_json), createdAt: r.created_at })) });
       }
-      if (path === '/api/decks' && method === 'POST') {
+      if (path === '/api/decks' && (method === 'POST' || method === 'PUT')) {
         const u = await currentUser(env, request);
         if (!u) return json({ error: 'Not signed in.' }, 401);
-        const body = (await request.json().catch(() => ({}))) as { name?: string; cards?: { code: string; name: string; count?: number; imageUrl?: string }[]; rawText?: string };
+        const body = (await request.json().catch(() => ({}))) as { id?: string; name?: string; cards?: { code: string; name: string; count?: number; imageUrl?: string }[]; rawText?: string };
         const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 60) : 'Imported deck';
+        if (method === 'PUT' && (!body.id || typeof body.id !== 'string')) return json({ error: 'Missing deck ID.' }, 400);
         const list = Array.isArray(body.cards) ? body.cards.slice(0, 200) : [];
         if (!list.length) return json({ error: 'Deck is empty.' }, 400);
+        if (method === 'PUT') {
+          const result = await env.DB.prepare('UPDATE decks SET name = ?, cards_json = ?, raw_text = ? WHERE id = ? AND user_id = ?')
+            .bind(name, JSON.stringify(list), typeof body.rawText === 'string' ? body.rawText.slice(0, 4000) : null, body.id, u.id).run();
+          if (!result.meta.changes) return json({ error: 'Deck not found.' }, 404);
+          return json({ ok: true, deck: { id: body.id, name, cards: list } });
+        }
         const id = crypto.randomUUID();
         await env.DB.prepare('INSERT INTO decks (id, user_id, name, cards_json, raw_text, created_at) VALUES (?, ?, ?, ?, ?, ?)')
           .bind(id, u.id, name, JSON.stringify(list), typeof body.rawText === 'string' ? body.rawText.slice(0, 4000) : null, Date.now()).run();

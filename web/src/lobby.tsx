@@ -3,7 +3,8 @@ import './lobby.css';
 import type { User, Deck, DeckCard } from './api';
 import { api } from './api';
 
-interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; imageUrl?: string }
+import { Builder, type CatalogCard } from './Builder';
+type CardRow = CatalogCard;
 let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
   if (!cardsCache) cardsCache = await (await fetch('/cards.json')).json();
@@ -28,7 +29,8 @@ function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unm
     const count = Math.min(parseInt(m[1], 10) || 1, 99);
     let name = m[2].trim();
     name = name.replace(/\s*\(([^)]+)\)\s*$/, '').trim(); // strip (SET 123) suffixes
-    const hit = byName.get(name.toLowerCase());
+    const code = m[2].match(/\(([^)]+)\)\s*$/)?.[1];
+    const hit = (code && cards.find(c => c.code === code && c.fullName === name)) || byName.get(name.toLowerCase());
     if (!hit) { unmatched.push(line); continue; }
     const prev = found.get(hit.code);
     if (prev) prev.count += count;
@@ -38,6 +40,7 @@ function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unm
 }
 
 export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: string) => void }) {
+  const [draft, setDraft] = useState<Deck | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [deckText, setDeckText] = useState('');
   const [deckName, setDeckName] = useState('');
@@ -112,6 +115,14 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
 
+  if (draft) return <Builder initial={draft} load={loadCards} close={() => setDraft(null)}
+    saved={deck => {
+      setDecks([deck, ...decks.filter(d => d.id !== deck.id)].slice(0, 50));
+      choose(deck.id);
+      setEditing(false);
+      setDraft(null);
+    }} />;
+
   return <main className="wrap lobby">
     <div className="line"><h1>Match lobby</h1><a href="#demo">Try demo</a></div>
     <div className="setup">
@@ -122,6 +133,10 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
             {editing ? 'Close import' : '+ Import deck'}
           </button>
         </div>
+        {!editing && <div className="row" style={{marginTop:12}}>
+          <button className="primary" disabled={locked} onClick={() => setDraft({id:'', name:'', cards:[]})}>+ Build a deck</button>
+          {active && <button disabled={locked} onClick={() => setDraft(active)}>Edit active deck</button>}
+        </div>}
         {loading ? <p role="status">Loading decks…</p> : failed ?
           <p role="alert">Couldn’t load decks. <button onClick={() => setLoading(true)}>Retry</button></p> :
           editing ? <form className="importer" onSubmit={e => { e.preventDefault(); importDeck(); }}>
@@ -130,7 +145,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
               onChange={e => { setDeckText(e.target.value); setUnmatched([]); setIssue(''); }} placeholder={'1 Ahri\n3 Defiant Dance'} /></label>
             {issue && <p role="alert">{issue} {unmatched.join(' · ')}</p>}
             <button className="primary" disabled={busy || !deckText.trim()}>Save and select</button>
-          </form> : !decks.length ? <p>Import a deck to bring cards to the table, or enter a room without one.</p> :
+          </form> : !decks.length ? <p>Build or import a deck to bring cards to the table, or enter a room without one.</p> :
           <div className="choices">{decks.map(d => {
             const chosen = active.id === d.id;
             const image = d.cards.find(c => c.imageUrl)?.imageUrl;
