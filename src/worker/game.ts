@@ -132,30 +132,34 @@ export function buildGame(players: { userId: string; name: string; deckCards: { 
   };
   const battlefieldPool = shuffle((cardDb as unknown as CardDef[]).filter((c) => c.type === 'Battlefield'));
   players.forEach((p, idx) => {
-    const deck = p.deckCards.map((u) => ({
+    const supplied = p.deckCards.map(u=>cardDef(u.code)).filter((c):c is CardDef=>!!c);
+    const legends = supplied.filter(c=>c.type==='Legend');
+    const legend = legends.length===1 ? legends[0] : undefined;
+    const deck = p.deckCards.filter(u=>!['Rune','Legend','Battlefield','Token'].includes(cardDef(u.code)?.type || '')).map((u) => ({
       iid: crypto.randomUUID(), code: u.code, name: u.name,
       ...(u.imageUrl ? { imageUrl: u.imageUrl } : {}),
       ownerId: p.userId, damage: 0, exhausted: false, stunned: false, buffT: 0, shieldT: 0,
       tankT: false, assaultT: 0, cantMove: false,
     }));
-    // Rune deck: 12 basic runes distributed evenly across the deck's domains (rule: Rune Deck of 12 runes).
+    // Keep supplied runes, filling empty slots for older main-only lists.
     const domains = [...new Set(deck.map((u) => cardDef(u.code)?.domains?.[0]).filter((d): d is string => !!d && BASIC_RUNES.includes(d)))];
     const domainList = domains.length ? domains : ['Fury'];
-    const runeDeck: { code: string; name: string; domain: string }[] = [];
-    for (let i = 0; i < RUNE_DECK_SIZE; i++) {
+    const runeDeck = supplied.filter(c=>c.type==='Rune').slice(0,RUNE_DECK_SIZE)
+      .map(c=>({code:c.code,name:c.name,domain:c.domains[0]}));
+    for (let i = runeDeck.length; i < RUNE_DECK_SIZE; i++) {
       const dom = domainList[i % domainList.length];
       const runeCard = (cardDb as unknown as CardDef[]).find((c) => c.type === 'Rune' && c.domains[0] === dom);
       if (runeCard) runeDeck.push({ code: runeCard.code, name: runeCard.name, domain: dom });
     }
     s.players[p.userId] = {
-      userId: p.userId, name: p.name, legendCode: null, legendName: null, legendExhausted: false,
+      userId: p.userId, name: p.name, legendCode: legend?.code ?? null, legendName: legend?.name ?? null, legendExhausted: false,
       base: [],
       mainDeck: shuffle(deck), hand: [], trash: [], championZone: [],
       runeDeck: shuffle(runeDeck), runesBoard: [], score: 0, xp: 0,
       ready: false, mulliganTaken: false, firstTurnDone: false,
     };
-    // One battlefield per player, at random from three offered (rule 114).
-    const three = battlefieldPool.slice(idx * 3, idx * 3 + 3);
+    const fields = supplied.filter(c=>c.type==='Battlefield').slice(0,3);
+    const three = fields.length ? fields : battlefieldPool.slice(idx * 3, idx * 3 + 3);
     const chosen = three[crypto.getRandomValues(new Uint32Array(1))[0] % three.length];
     s.battlefields.push({ code: chosen.code, name: chosen.name, ...(chosen.imageUrl ? { imageUrl: chosen.imageUrl } : {}), controllerId: null, units: [] });
     log(s, `${p.name} brought battlefield: ${chosen.name} (offered: ${three.map((b) => b.name).join(', ')})`);

@@ -198,3 +198,4 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.builder .pile h3 { margin:0; padding:10px 4px; font-size:13px; color:var(--accent-2); background:var(--panel); position:sticky; top:0; }

@@ -65,9 +65,13 @@ export function Builder({
   const curve = Array<number>(8).fill(0);
   const domains = new Map<string, number>();
   const copies = new Map<string, number>();
+  const groups = ['Main deck','Runes','Legend','Battlefields','Other'].map(title=>({title,items:[] as DeckCard[],count:0}));
   let main = 0;
   for (const card of cards) {
     const c = byCode.get(card.code);
+    const group = groups[({'Unit':0,'Gear':0,'Spell':0,'Rune':1,'Legend':2,'Battlefield':3} as Record<string,number>)[c?.type || ''] ?? 4];
+    group.items.push(card);
+    group.count+=card.count;
     if (!c || !['Unit', 'Spell', 'Gear'].includes(c.type)) continue;
     main += card.count;
     copies.set(c.fullName, (copies.get(c.fullName) || 0) + card.count);
@@ -268,8 +272,13 @@ export function Builder({
                 : main < 40
                   ? 'Add ' + (40 - main) + ' main cards'
                   : 'Remove ' + (main - 40) + ' main cards'}
-              . Counts units, gear and spells. Other cards share the same pile in a room.
+              . Freeform rooms still use a single pile.
             </p>
+            {groups[1].count<12 && <p>Game setup fills {12-groups[1].count} empty rune slots automatically.</p>}
+            {groups[1].count>12 && <p>Only the first 12 runes will be used.</p>}
+            {groups[2].count!==1 && <p>Include one legend to preselect it, or choose one during setup.</p>}
+            <p>{groups[3].count?'One of your first three battlefields will be chosen at random.':'The game will supply a battlefield.'}</p>
+            {groups[4].count>0 && <p>Tokens are excluded from the main deck in game mode.</p>}
             {[...copies]
               .filter(([, n]) => n > 3)
               .map(([d, n]) => (
@@ -281,7 +290,9 @@ export function Builder({
           </details>
           <div className="pile">
             {!total && <p>Choose a card from the library or drop one here.</p>}
-            {cards.map((c) => (
+            {groups.map((g,i)=><React.Fragment key={g.title}>
+              {(i<4 || g.count>0) && <h3>{g.title} · {g.count}{[' / 40',' / 12',' / 1',' / 3',''][i]}</h3>}
+            {g.items.map((c) => (
               <div key={c.code}>
                 <button className="inspect" onClick={() => inspect(byCode.get(c.code))}>
                   {label(c)}
@@ -296,6 +307,7 @@ export function Builder({
                 </button>
               </div>
             ))}
+            </React.Fragment>)}
           </div>
           {cards.length > 200 && <p>Reduce to 200 distinct cards to save.</p>}
           {cards.some((c) => c.count > 99) && <p>Reduce each printing to 99 copies or fewer.</p>}

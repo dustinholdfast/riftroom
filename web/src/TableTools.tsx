@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import './table.css';
 
-type Card={code:string;name:string;fullName?:string;type?:string};
+type Card={code:string;name:string;fullName?:string;type?:string;index?:number};
 export interface ToolState {
   undo?:{id:string;actor:string;action:string;requested:boolean};
   ready:string[];
@@ -75,6 +75,6 @@ function Sideboard({deck,send}:{deck:Card[];send:Send}){
     {query.trim() && <div className="row">{cards.filter(c=>(c.fullName||c.name).toLowerCase().includes(query.trim().toLowerCase())).slice(0,8).map(c=>
       <button key={c.code} onClick={()=>{update({...swaps,[slot]:c});search('')}}>{c.fullName||c.name} · {c.code}</button>)}</div>}
     {Object.entries(swaps).map(([i,c])=><p key={i}>{deck[Number(i)].name} → {c.fullName||c.name} <button onClick={()=>{const next={...swaps};delete next[Number(i)];update(next)}}>Remove</button></p>)}
-    <button className="primary" onClick={()=>send({type:'rematch_ready',swaps:Object.entries(swaps).map(([index,c])=>({index:Number(index),code:c.code}))})}>Confirm deck · {Object.keys(swaps).length} swaps</button>
+    <button className="primary" onClick={()=>send({type:'rematch_ready',swaps:Object.entries(swaps).map(([index,c])=>({index:deck[Number(index)].index ?? Number(index),code:c.code}))})}>Confirm deck · {Object.keys(swaps).length} swaps</button>
   </div>
 }

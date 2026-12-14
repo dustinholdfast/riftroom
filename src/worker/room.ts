@@ -239,7 +239,8 @@ export class RoomDO implements DurableObject {
         type:'table_tools',
         undo:undo && {id:undo.id, actor:undo.actor, action:undo.action, requested:undo.requested},
         ready:this.ready,
-        deck:finished ? this.decks.get(uid) : undefined,
+        deck:finished ? this.decks.get(uid)?.map((c,index)=>({...c,index})).filter(c=>
+          !['Rune','Legend','Battlefield','Token'].includes(cardDef(c.code)?.type || '')) : undefined,
       }));
     }
   }
@@ -325,6 +326,8 @@ export class RoomDO implements DurableObject {
       const used=new Set<number>();
       for (const swap of swaps) {
         const index=swap?.index;
+        if (['Rune','Legend','Battlefield','Token'].includes(cardDef(deck[index]?.code)?.type || ''))
+          return this.replyErr(ws,'Only main-deck slots can be swapped.');
         const card=cardDef(swap?.code);
         if (!Number.isInteger(index) || !deck[index] || used.has(index) || !card || !['Unit','Spell','Gear'].includes(card.type))
           return this.replyErr(ws,'Choose a different card for each swap.');

@@ -72,7 +72,8 @@ async function login(name) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sockets = [];
 async function connect(code, who, name) {
-  const deck = encodeURIComponent(JSON.stringify([{ code: 'fixture', name: name + 'Secret' }]));
+  const rune = JSON.parse(readFileSync('data/cards.json','utf8')).find(c=>c.type==='Rune');
+  const deck = encodeURIComponent(JSON.stringify([{code:rune.code,name:rune.name},{ code: 'fixture', name: name + 'Secret' }]));
   const res = await api('rooms/' + code + '/ws?name=' + name + '&deck=' + deck, who, null, true);
   if (!res.webSocket) return res.status;
   const ws = res.webSocket;
@@ -146,7 +147,12 @@ try {
   await wait(200);
   assert.equal(tools(a).deck[0].name,'HostSecret');
   assert.equal(tools(b).deck[0].name,'GuestSecret');
-  const swap = {type:'rematch_ready',swaps:[{index:0,code:'rad-sp1-005'}]};
+  assert.equal(tools(a).deck.length,1);
+  assert.equal(tools(a).deck[0].index,1);
+  a.ws.send(JSON.stringify({type:'rematch_ready',swaps:[{index:0,code:'rad-sp1-005'}]}));
+  await wait(150);
+  assert.equal(tools(a).ready.length,0);
+  const swap = {type:'rematch_ready',swaps:[{index:tools(a).deck[0].index,code:'rad-sp1-005'}]};
   a.ws.send(JSON.stringify(swap));
   await wait(200);
   assert.equal(tools(a).deck[0].code,'rad-sp1-005');
