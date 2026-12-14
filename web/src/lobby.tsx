@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import './lobby.css';
 import type { User, Deck, DeckCard } from './api';
 import { api } from './api';
 
@@ -45,96 +46,120 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const parseRun = useRef(0);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [issue, setIssue] = useState('');
+  const historyKey = 'riftroom_recent_' + user.id;
+  const [recent, setRecent] = useState<string[]>(() => {
+    try {
+      const list = JSON.parse(localStorage.getItem(historyKey) || '[]');
+      return Array.isArray(list) ? list.filter(c => /^[A-Z2-9]{6}$/.test(c)).slice(0,3) : [];
+    } catch { return []; }
+  });
 
-  useEffect(() => { api.decks().then((d) => setDecks(d.decks)).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!loading) return;
+    let live = true;
+    api.decks().then(({ decks }) => {
+      if (!live) return;
+      setDecks(decks);
+      try { setSelectedDeckId(localStorage.getItem('riftroom_selected_deck')); } catch {}
+      setFailed(false);
+    }).catch(() => { if (live) setFailed(true); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [loading]);
+
+  const active = decks.find(d => d.id === selectedDeckId) || decks[0];
+  const locked = busy || loading || failed;
+  const code = joinCode.trim().replace(/^https?:\/\/[^#]+#room\//i, '').toUpperCase();
+  const valid = /^[A-Z2-9]{6}$/.test(code);
+
+  function choose(id: string) {
+    setSelectedDeckId(id);
+    try { localStorage.setItem('riftroom_selected_deck', id); } catch {}
+  }
 
   async function importDeck() {
-    setBusy(true); setError('');
+    setBusy(true); setIssue(''); setUnmatched([]);
     try {
-      const cards = await loadCards();
-      const { cards: parsed, unmatched: um } = parseDecklist(deckText, cards);
-      setUnmatched(um);
-      if (!parsed.length) throw new Error('No cards matched. Check the card names.');
-      const name = deckName.trim() || `Deck ${new Date().toLocaleDateString()}`;
-      await api.saveDeck(name, parsed, deckText);
-      const d = await api.decks();
-      setDecks(d.decks);
-    } catch (e) { setError((e as Error).message); }
-    setBusy(false);
+      const result = parseDecklist(deckText, await loadCards());
+      if (result.unmatched.length) {
+        setUnmatched(result.unmatched);
+        throw new Error('Check these lines before saving your deck.');
+      }
+      if (!result.cards.length) throw new Error('Enter at least one card.');
+      const { deck } = await api.saveDeck(deckName.trim() || 'Deck ' + new Date().toLocaleDateString(), result.cards, deckText);
+      setDecks([deck, ...decks].slice(0, 50));
+      choose(deck.id);
+      setDeckText(''); setDeckName(''); setEditing(false);
+    } catch (e) { setIssue((e as Error).message); }
+    finally { setBusy(false); }
   }
 
-  async function createRoom() {
+  async function enter(target?: string) {
+    if (locked) return;
     setBusy(true); setError('');
     try {
-      const d = await api.createRoom(user.name);
-      onEnterRoom(d.code);
+      if (target) await api.getRoom(target);
+      const next = target || (await api.createRoom(user.name)).code;
+      if (active) choose(active.id);
+      try {
+        localStorage.setItem(historyKey, JSON.stringify([next, ...recent.filter(c => c !== next)].slice(0,3)));
+      } catch {}
+      onEnterRoom(next);
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
 
-  async function joinRoom() {
-    const code = joinCode.trim().toUpperCase();
-    setBusy(true); setError('');
-    try {
-      await api.getRoom(code); // 404s if it doesn't exist
-      onEnterRoom(code);
-    } catch (e) { setError((e as Error).message); setBusy(false); }
-  }
-
-  return (
-    <div className="wrap" style={{ paddingTop: 28 }}>
-      <h2>Lobby</h2>
-      <div className="card">
-        <h3>Start or join a match</h3>
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={createRoom}>Create room</button>
-          <span style={{ color: 'var(--muted)' }}>or join with a code:</span>
-          <input style={{ width: 150, textTransform: 'uppercase', letterSpacing: 3, fontFamily: 'ui-monospace, monospace' }}
-            value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} maxLength={6} placeholder="ABC234" />
-          <button disabled={busy || joinCode.trim().length !== 6} onClick={joinRoom}>Join</button>
+  return <main className="wrap lobby">
+    <h1>Match lobby</h1>
+    <div className="setup">
+      <section className="library">
+        <div className="line">
+          <h2>Your decks</h2>
+          <button disabled={locked} aria-expanded={editing} onClick={() => setEditing(!editing)}>
+            {editing ? 'Close import' : '+ Import deck'}
+          </button>
         </div>
-        <div className="error">{error}</div>
-      </div>
-
-      <div className="card">
-        <h3>Import a deck</h3>
-        <p className="note">One card per line: "4 Card Name". Matched against all {1407}+ Riftbound cards.</p>
-        <label className="fld">Deck name
-          <input value={deckName} onChange={(e) => setDeckName(e.target.value)} placeholder="My deck" />
-        </label>
-        <label className="fld">Decklist
-          <textarea rows={8} value={deckText} onChange={(e) => setDeckText(e.target.value)} placeholder={'4 Ahri, Confident\n3 Jinx, Rebel\n…'} />
-        </label>
-        <div className="row">
-          <button className="primary" disabled={busy || !deckText.trim()} onClick={importDeck}>Import deck</button>
-        </div>
-        {unmatched.length > 0 && (
-          <p className="note" style={{ color: 'var(--danger)' }}>Unmatched lines: {unmatched.slice(0, 8).join('; ')}{unmatched.length > 8 ? '…' : ''}</p>
-        )}
-      </div>
-
-      <div className="card">
-        <h3>Your decks</h3>
-        {decks.length === 0 && <p className="note">No decks yet — import one above.</p>}
-        {decks.map((d) => (
-          <div key={d.id} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', padding: '8px 0', cursor: 'pointer' }}
-            onClick={() => {
-              const next = d.id === selectedDeckId ? null : d.id;
-              setSelectedDeckId(next);
-              try {
-                if (next) localStorage.setItem('riftroom_selected_deck', next);
-                else localStorage.removeItem('riftroom_selected_deck');
-              } catch { /* private mode */ }
-            }}>
-            <div>
-              <b>{d.name}</b> <span className="note">({d.cards.reduce((a, c) => a + c.count, 0)} cards)</span>
-              <div className="decklist">{d.cards.slice(0, 6).map((c) => <span key={c.code}>{c.count}× {c.name}; </span>)}{d.cards.length > 6 ? '…' : ''}</div>
-            </div>
-            <span className="badge">{selectedDeckId === d.id ? 'loads with your room' : 'available'}</span>
-          </div>
-        ))}
-        <p className="note">Click a deck to set it as the one that loads into your room's deck zone when you connect.</p>
-      </div>
+        {loading ? <p role="status">Loading decks…</p> : failed ?
+          <p role="alert">Couldn’t load decks. <button onClick={() => setLoading(true)}>Retry</button></p> :
+          editing ? <form className="importer" onSubmit={e => { e.preventDefault(); importDeck(); }}>
+            <label className="fld">Deck name<input autoFocus disabled={busy} value={deckName} onChange={e => setDeckName(e.target.value)} placeholder="My deck" /></label>
+            <label className="fld">Decklist · one card per line<textarea disabled={busy} rows={7} value={deckText}
+              onChange={e => { setDeckText(e.target.value); setUnmatched([]); setIssue(''); }} placeholder={'1 Ahri\n3 Defiant Dance'} /></label>
+            {issue && <p role="alert">{issue} {unmatched.join(' · ')}</p>}
+            <button className="primary" disabled={busy || !deckText.trim()}>Save and select</button>
+          </form> : !decks.length ? <p>Import a deck to bring cards to the table, or enter a room without one.</p> :
+          <div className="choices">{decks.map(d => {
+            const chosen = active.id === d.id;
+            const image = d.cards.find(c => c.imageUrl)?.imageUrl;
+            return <button className="choice" disabled={busy} key={d.id} aria-pressed={chosen} onClick={() => choose(d.id)}>
+              <span className="cover">{image ? <img src={image} alt="" loading="lazy" onError={e => e.currentTarget.hidden = true} /> : '◇'}</span>
+              <span><strong>{d.name}</strong><small>{d.cards.reduce((sum,c) => sum+c.count,0)} cards</small>
+                <small>{d.cards.slice(0,3).map(c => c.name).join(' · ')}</small></span>
+              <span className="pick">{chosen ? '✓ Active' : 'Select'}</span>
+            </button>;
+          })}</div>}
+      </section>
+      <aside>
+        <section className="launch">
+          <h2>Play a match</h2>
+          <p aria-live="polite">Active deck <b>{loading ? 'Loading…' : failed ? 'Unavailable' : active?.name || 'No deck'}</b></p>
+          <button className="primary" disabled={locked} onClick={() => enter()}>Create room</button>
+          <form onSubmit={e => { e.preventDefault(); if (valid) enter(code); }}>
+            <label htmlFor="invite">Room code or invite link</label>
+            <div className="line"><input id="invite" placeholder="ABC234" value={joinCode}
+              onChange={e => { setJoinCode(e.target.value); setError(''); }} />
+              <button disabled={locked || !valid}>Join</button></div>
+            {joinCode && !valid && <small>Enter six letters or digits (2–9), or paste a room link.</small>}
+          </form>
+          {error && <p role="alert">{error}</p>}
+        </section>
+        {recent.length > 0 && <section className="recent"><h2>Recent rooms</h2>
+          {recent.map(c => <button key={c} className="line" disabled={locked} onClick={() => enter(c)}><code>{c}</code> Rejoin →</button>)}
+        </section>}
+      </aside>
     </div>
-  );
+  </main>;
 }

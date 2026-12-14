@@ -39,7 +39,7 @@ export default {
       }
 
       // WebSocket: /api/rooms/:code/ws?userId=..&name=..&deck=[{code,name,imageUrl}]
-      let m = path.match(/^\/api\/rooms\/([A-Z2-7]{6})\/ws$/);
+      let m = path.match(/^\/api\/rooms\/([A-Z2-9]{6})\/ws$/);
       if (m && method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         const u = await currentUser(env, request);
         if (!u) return json({ error: 'Not signed in.' }, 401);
@@ -51,7 +51,7 @@ export default {
       }
 
       // Room snapshot over HTTP (no WS yet)
-      m = path.match(/^\/api\/rooms\/([A-Z2-7]{6})$/);
+      m = path.match(/^\/api\/rooms\/([A-Z2-9]{6})$/);
       if (m && method === 'GET') {
         const row = await env.DB.prepare('SELECT code, host_user_id, created_at FROM rooms_meta WHERE code = ?').bind(m[1]).first();
         if (!row) return json({ error: 'Room not found.' }, 404);

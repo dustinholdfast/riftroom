@@ -8,7 +8,7 @@ type Route = { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
-  const m = h.match(/^room\/([A-Z2-7]{6})$/);
+  const m = h.match(/^room\/([A-Z2-9]{6})$/);
   if (m) return { page: 'room', code: m[1] };
   if (h === 'lobby') return { page: 'lobby' };
   return { page: 'home' };
