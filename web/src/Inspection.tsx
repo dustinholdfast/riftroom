@@ -1,3 +1,4 @@
+import {support,supportNote} from '../../src/support';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './inspection.css';
@@ -32,6 +33,7 @@ function Details({ card: c }: { card: Card }) {
         )}
       </div>
       {keywords.length > 0 && <b>{keywords.join(' · ')}</b>}
+      <p data-support={support(c)}>{support(c)} · {supportNote(c)}</p>
       <p>{c.ability || 'No ability text available.'}</p>
     </section>
   );

@@ -1,3 +1,4 @@
+import {support,labels,supportNote} from '../../src/support';
 import {useInspection} from './Inspection';
 import React, { useEffect, useState } from 'react';
 import { api, type Deck, type DeckCard } from './api';
@@ -38,6 +39,7 @@ export function Builder({
   const [cards, setCards] = useState(initial.cards);
   const [name, setName] = useState(initial.name);
   const [query, search] = useState('');
+  const [coverage,filterCoverage]=useState('');
   const [filters, filter] = useState(empty);
   const [page, turn] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -61,7 +63,7 @@ export function Builder({
   const matches = catalog.filter(
     (c) =>
       [c.fullName, c.code, c.ability].join(' ').toLowerCase().includes(query.trim().toLowerCase()) &&
-      filters.every((v, i) => !v || values(c)[i].includes(v)),
+      (!coverage||support(c)===coverage)&&filters.every((v, i) => !v || values(c)[i].includes(v)),
   );
   const total = cards.reduce((n, c) => n + c.count, 0);
   const curve = Array<number>(8).fill(0);
@@ -140,6 +142,9 @@ export function Builder({
               turn(0);
             }}
           />
+          <label className="support-filter">Rules support
+           <select value={coverage} onChange={e=>{filterCoverage(e.target.value);turn(0)}}><option value="">All cards</option>{labels.map(k=><option key={k}>{k}</option>)}</select>
+          </label>
           <div className="facets">
             {keys.map((k, i) => (
               <select
@@ -164,7 +169,7 @@ export function Builder({
             <b>{matches.length} cards</b>
             <button
               onClick={() => {
-                filter(empty);
+                filter(empty);filterCoverage('');
                 search('');
                 turn(0);
               }}
@@ -207,6 +212,7 @@ export function Builder({
                   </button>
                   <button className="inspect" data-card={c.code} data-inspect title="Inspect card">
                     {c.fullName}
+                    <small data-support={support(c)} title={supportNote(c)}>{support(c)}</small>
                     <small>
                       {c.type} · {c.code}
                     </small>
@@ -281,7 +287,7 @@ export function Builder({
               <div key={c.code}>
                 <button className="inspect" data-card={c.code} data-inspect>
                   {label(c)}
-                  <small>{c.code}</small>
+                  <small>{c.code} · {byCode.has(c.code)?support(byCode.get(c.code)!):'Unsupported'}</small>
                 </button>
                 <button disabled={busy} aria-label={'Remove ' + label(c)} onClick={() => change(c.code, -1)}>
                   −

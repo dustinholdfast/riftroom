@@ -1,3 +1,4 @@
+import {decide} from './game';
 // Server-side bot opponent — plays inside the RoomDO, no socket needed.
 // Three difficulty levels: easy (Novice) plays passively, normal (Riftbot) is greedy,
 // hard (Elite) picks winnable fights, reinforces, and answers with [Reaction] cards.
@@ -49,6 +50,8 @@ function enemyMightAt(s: GameState, idx: number): number {
 export function botStep(s: GameState, level: BotLevel = 'normal'): string | null {
   const bot = s.players[BOT_ID];
   if (!bot) return null;
+  const q=s.decisions?.[0];
+  if(q)return q.who===BOT_ID&&!decide(s,BOT_ID,q.key,q.options.slice(0,q.count).map(x=>x.id))?'made a choice':null;
   // Per-turn budget for the bot (Easy is limited; others effectively unlimited).
   if (!s.botTurn || s.botTurn.turn !== s.turn) s.botTurn = { turn: s.turn, plays: 0, moves: 0 };
   const budget = s.botTurn;
@@ -69,7 +72,7 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
   if (s.status !== 'playing') return null;
 
   // --- Priority windows ---
-  if (s.chain.length > 0 && s.awaiting.includes(BOT_ID)) {
+  if (s.chain.length > 0 && s.awaiting[0]===BOT_ID) {
     // Elite answers with a useful Reaction instead of passing; the others always pass.
     if (level === 'hard' && s.chain.at(-1)?.ownerId !== BOT_ID) {
       const bfIdx = s.showdown?.bfIdx;
@@ -88,7 +91,7 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
     passPriority(s, BOT_ID);
     return 'passed priority';
   }
-  if (s.showdown && s.showdown.focusId === BOT_ID) {
+  if (!s.chain.length && s.showdown && s.showdown.focusId === BOT_ID) {
     // Elite shields its own unit at the pending battlefield before giving up Focus.
     if (level === 'hard') {
       const myUnit = s.battlefields[s.showdown.bfIdx]?.units.find((u) => u.ownerId === BOT_ID);

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "tsc --noEmit && node tests/deck-setup.mjs && node tests/gameplay.mjs && node tests/reliability.mjs && node tests/social.mjs",
     "dev:web": "vite",
     "build:web": "vite build",
     "deploy": "npm run build:web && wrangler deploy",

@@ -8,6 +8,14 @@ const bundle = await build({
     import app, {RoomDO as Table} from './src/worker/index.ts';
     export class RoomDO extends Table {
       async webSocketMessage(ws,msg) {
+        if(msg==='fixture:choice'){
+          const who=this.userIdFor(ws);
+          this.game.status='playing';
+          this.game.decisions=[{key:'test-prompt',who,action:'retrieve',source:who,prompt:'Choose a card',options:[{id:'skip',label:'PrivateChoice'}],count:1}];
+          this.broadcastGame();
+          await this.save();
+          return;
+        }
         if (msg==='fixture:finish') {
           this.game.status='gameover';
           this.broadcastGame();
@@ -143,6 +151,20 @@ try {
   const publicView = await (await api('rooms/' + code + '/watch', viewer)).json();
   assert(!JSON.stringify(publicView).includes('Secret'));
   assert.equal(publicView.players.length, 2);
+  a.ws.send('fixture:choice');
+  await wait(160);
+  const latestChoice=client=>client.messages.filter(m=>m.type==='game').at(-1).game.decisions;
+  assert.equal(latestChoice(a)[0].options[0].label,'PrivateChoice');
+  assert.deepEqual(latestChoice(b)[0].options,[]);
+  const selection=JSON.stringify({type:'game_decide',key:'test-prompt',ids:['skip']});
+  b.ws.send(selection);
+  await wait(120);
+  assert(b.messages.some(m=>m.type==='error'&&m.message.includes('current decision')));
+  a.ws.send(selection);
+  await wait(150);
+  assert.equal(latestChoice(a).length,0);
+  assert.equal(latestChoice(b).length,0);
+  assert(!JSON.stringify(b.messages).includes('PrivateChoice'));
   a.ws.send('fixture:finish');
   await wait(200);
   assert.equal(tools(a).deck[0].name,'HostSecret');

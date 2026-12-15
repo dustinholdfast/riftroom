@@ -7,7 +7,7 @@ export interface CardInstance {
   imageUrl?: string;
   faceDown?: boolean;
 }
-import { buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
+import { decide, buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
 import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from './bot';
 import { cardDef } from './game';
 
@@ -72,8 +72,15 @@ export function forViewer(msg: unknown, viewer: string) {
     }
   }
   for (const p of Object.values(copy.game?.players || {})) {
-    if (p.userId === viewer) continue;
+    if (p.userId === viewer) {
+      if(copy.game?.status==='playing')for(const zone of [p.mainDeck,p.runeDeck])zone.splice(0,zone.length,...Array(zone.length).fill(null));
+      continue;
+    }
     for (const zone of [p.hand,p.mainDeck,p.runeDeck]) zone.splice(0,zone.length,...Array(zone.length).fill(null));
+  }
+  if(copy.game?.decisions?.length){
+    const q=copy.game.decisions[0];
+    copy.game.decisions=[q.who===viewer?q:{...q,options:[],target:undefined}];
   }
   return copy;
 }
@@ -529,8 +536,12 @@ export class RoomDO implements DurableObject {
         if (!err) this.commitGame();
         break;
       }
+      case 'game_decide': {
+        const err=this.game&&decide(this.game,userId,String(msg.key),Array.isArray(msg.ids)?msg.ids.slice(0,3).map(String):[]);
+        this.replyErr(ws,err);if(!err)this.commitGame();break;
+      }
       case 'game_play': {
-        const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null);
+        const err = this.game && playCard(this.game, userId, String(msg.iid || ''), msg.bfIdx === undefined || msg.bfIdx === null ? null : Number(msg.bfIdx), msg.targetIid ? String(msg.targetIid) : null, msg.addCostIid ? String(msg.addCostIid) : null, msg.discardIid ? String(msg.discardIid) : null, Array.isArray(msg.selected)?msg.selected.slice(0,5).map(String):[],Number(msg.amount??0));
         this.replyErr(ws, err);
         if (!err) this.commitGame();
         break;

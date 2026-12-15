@@ -1,3 +1,6 @@
+import {Cast,Pending} from './Choices';
+import {rules} from '../../src/advanced';
+import {support} from '../../src/support';
 import {useInspection} from './Inspection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User, Deck, DeckCard } from './api';
@@ -17,15 +20,15 @@ const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
 
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
-interface GameUnit { iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
+interface GameUnit { buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
-interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
+interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface ChainItem { id: string; code: string; name: string; ownerId: string; fx?: unknown[]; targetIid?: string }
 interface Showdown { bfIdx: number; starterId: string; focusId: string; passed: number }
-interface GameState { status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[]; chain: ChainItem[]; showdown: Showdown | null; awaiting: string[] }
+export interface GameState { decisions?:{key:string;who:string;prompt:string;options:{id:string;label:string}[];count:number}[]; status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[]; chain: ChainItem[]; showdown: Showdown | null; awaiting: string[] }
 interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; set?: string; type: string; energy: number | null; power: number | null; might: number | null; domains: string[]; kw?: Record<string, unknown>;    fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean; gear?: boolean; cantMove?: boolean; maxMight?: number; might?: number; nFromMight?: boolean }[]; needUnit?: boolean; unitScope?: string; needBf?: boolean; addCost?: boolean;  act?: { energy: number; exhaust: boolean; fx?: { k: string; n?: number; bf?: boolean }[]; needUnit?: boolean; unitScope?: string }; ability?: string; imageUrl?: string }
-type Defs = Record<string, CardRow>;
+export type Defs = Record<string, CardRow>;
 let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
   if (!cardsCache) cardsCache = applyEffects(await (await fetch('/cards.json')).json() as CardRow[]);
@@ -247,7 +250,7 @@ const VICTORY_SCORE = 8;
 function TurnStrip({ game, userId, send }: { game: GameState; userId: string; send: (m: object) => void }) {
   const me = game.players[userId];
   const sd = game.showdown;
-  const iHavePriority = game.awaiting.includes(userId);
+  const iHavePriority = game.awaiting[0]===userId;
   const myFocus = sd?.focusId === userId;
   return (
     <>
@@ -376,7 +379,9 @@ function Trash({p,defs}:{p:GamePlayer;defs:Defs}){
   return <div className="trashstack">{p.trash.length ? <details className="lens-trash">
               <summary>View ({p.trash.length})</summary>
               {p.trash.slice().reverse().map(u=><button key={u.iid} className="lens-link" data-card={u.code} data-inspect>{defs[u.code]?.fullName||u.name}</button>)}
-            </details> : <DeckStack count={0}/>}</div>;
+            </details> : <DeckStack count={0}/>}
+ {p.banished?.length?<details className="lens-trash"><summary>Banished ({p.banished.length})</summary>
+ {p.banished.map(u=><button key={u.iid} className="lens-link" data-card={u.code} data-inspect>{defs[u.code]?.fullName||u.name}</button>)}</details>:null}</div>;
 }
 
 function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
@@ -519,9 +524,9 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
   const opp = Object.values(game.players).filter((p) => p.userId !== userId);
   const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main';
   const bfNames = game.battlefields.map((b) => b.name);
-  const iHavePriority = game.awaiting.includes(userId);
+  const iHavePriority = game.awaiting[0]===userId;
   const myFocus = game.showdown?.focusId === userId;
-  const canOpenHand = isMyTurn || iHavePriority || myFocus;
+  const canOpenHand = !game.decisions?.length&&(game.chain.length?iHavePriority:game.showdown?myFocus:isMyTurn);
   // What the current window allows: main = anything; showdown = Action/Reaction; chain = Reaction only.
   const spellWindowOk = (def?: CardRow) => {
     if (game.chain.length > 0) return !!def?.kw?.reaction;
@@ -546,6 +551,8 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
   const atBf = (u: GameUnit) => game.battlefields.some((b) => b.units.some((x) => x.iid === u.iid));
   const unitOk = (u: GameUnit) => {
     if (!targeting || !stage) return false;
+    const gear=defs[u.code]?.type==='Gear'||['token-gold','token-bomb'].includes(u.code);
+    if(gear!==!!(stage.k==='unit'&&spellDef?.fx?.some(f=>f.gear)))return false;
     if (stage.k === 'addCost') return u.ownerId === userId && !u.exhausted;
     if (stage.k === 'unit') {
       const scope = (targeting.forLegend ? spellDef?.act?.unitScope : spellDef?.unitScope) || 'any';
@@ -607,6 +614,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
   return (
     <div>
       <TurnStrip game={game} userId={userId} send={send} />
+      {game.decisions?.length?<Pending key={game.decisions[0].key} game={game} userId={userId} send={send}/>:targeting&&spellDef&&rules[spellDef.code]?<Cast key={targeting.iid} game={game} send={send} defs={defs} code={spellDef.code} iid={targeting.iid} userId={userId} close={()=>setTargeting(null)}/>:null}
       {targeting && stages.length > 0 && (
         <div className="card" style={{ padding: '8px 14px', marginBottom: 8, borderColor: 'var(--accent-2)' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -833,7 +841,7 @@ function CardTile({ u, def, onClick, highlight, grayed }: { u: GameUnit; def?: C
       {def && def.energy != null && <span className="stat energy" title="Energy cost">{def.energy}</span>}
       {def && def.might != null && <span className="stat might" title="Might">{def.might}</span>}
       {u.damage > 0 && <span className="stat dmg" title="Damage marked">{u.damage}</span>}
-      {u.buffT > 0 && <span className="stat buff" title="+Might this turn">+{u.buffT}</span>}
+      {(u.buffT!==0||u.buff||u.empowered)&&<span className="stat buff" title="Might change">{u.empowered?'E ':''}{(u.buffT||0)+(u.buff?1+(u.bonus||0):0)}</span>}
     </div>
   );
 }
@@ -911,6 +919,7 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
       <span className="typechip">{def?.type || ''}{cost ? ` · ${cost}` : ''}</span>
       {openNow && (
         <div className="menu">
+          {def&&<span className="note">{support(def)}</span>}
           {isUnit && <>
             <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>→ My base</button>
             {bfNames.map((n, i) => (
@@ -918,7 +927,7 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
             ))}
           </>}
           {castable && def && (
-            def.needUnit || def.needBf || def.addCost
+            rules[def.code] || def.needUnit || def.needBf || def.addCost
               ? <button onClick={() => { setOpen(false); onStartTarget?.(u.iid, def); }}>Cast → pick target{def.addCost ? ' + cost' : ''}</button>
               : <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>Cast</button>
           )}

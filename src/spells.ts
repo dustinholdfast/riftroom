@@ -1,3 +1,4 @@
+import { rules } from './advanced';
 import overrides from '../data/spell-fx.json';
 
 // The hand menu and the resolver must agree on targets and available effects.
@@ -11,12 +12,23 @@ const effects: Record<string, object> = {
   'ogs-002-024': { fx: [{ k: 'enemyBlast', n: 3 }], needBf: true },
 };
 
-export function applyEffects<T extends {code:string; fx?:unknown[]}>(cards:T[]):T[] {
+export function applyEffects<T extends { code: string; fx?: unknown[] }>(cards: T[]): T[] {
   for (const card of cards) {
-    // These parsed effects need multi-target selection or delayed triggers.
-    if (['rad-142-167','ven-103-166','ven-150-166'].includes(card.code)) continue;
-    if(card.code==='ogn-058-298') card.fx=[{k:'buff',n:2},{k:'draw',n:1}];
-    if (!card.fx?.length && Object.hasOwn(effects,card.code)) Object.assign(card,effects[card.code]);
+    if (rules[card.code]) {
+      Object.assign(card, { fx: [{ k: 'advanced' }], needUnit: false, needBf: false, addCost: false });
+      continue;
+    }
+    if (card.code === 'rad-029-167')
+      card.fx = [
+        { k: 'draw', n: 1 },
+        { k: 'channelEx', n: 1 },
+      ];
+    if (card.code === 'ogn-058-298')
+      card.fx = [
+        { k: 'buff', n: 2 },
+        { k: 'draw', n: 1 },
+      ];
+    if (!card.fx?.length && Object.hasOwn(effects, card.code)) Object.assign(card, effects[card.code]);
   }
   return cards;
 }

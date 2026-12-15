@@ -171,3 +171,14 @@ img[data-card]:focus-visible {
   outline: 3px solid #8ce4ff !important;
   outline-offset: 3px;
 }
+
+.lens.decision {height:auto;width:min(480px,96vw);max-height:94dvh}
+.lens.decision article {text-align:left}
+.decision p {white-space:pre-line;line-height:1.5}
+.decision button,.decision select,.decision input {display:block;width:100%;box-sizing:border-box;margin:6px 0 12px;min-height:44px}
+.decision button[aria-pressed=true] {border-color:#83ddc6;background:#17443e}
+.support-filter {display:flex;align-items:center;gap:12px;margin:10px 0}
+[data-support=Automated]{color:#89e6c5!important}
+[data-support=Partial]{color:#ffd68c!important}
+[data-support=Manual]{color:#bdcbe3!important}
+[data-support=Unsupported]{color:#ff9e9e!important}

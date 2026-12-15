@@ -75,6 +75,6 @@ assert.equal(g.botStep(response,'hard'),'passed priority');
 assert.equal(g.passPriority(response,'a'),null);
 assert.equal(elite.base[0].buffT,2);
 assert.equal(elite.hand.length,1);
-assert(!g.cardDef('rad-142-167').fx.length);
+assert.equal(g.cardDef('rad-142-167').fx[0].k,'advanced');
 console.log('PASS: constructed checks, bot rosters, turn decisions, targeted reactions, mulligan and six spell resolutions');
 console.log('Spell entries with effects:',all.filter(c=>c.type==='Spell'&&g.cardDef(c.code)?.fx?.length).length);
