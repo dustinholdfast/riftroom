@@ -17,3 +17,40 @@
 .viewer .row { justify-content:space-between; margin-bottom:12px; }
 .viewer img { display:block; width:min(80vw,52vh,520px); max-height:74vh; object-fit:contain; }
 @media(max-width:600px) { .tabletop .zone-row {grid-template-columns:1fr} .tabletop .card {padding:12px} }
+
+/* Keep each player's base and rune pool reachable on narrow tables. */
+.tabletop .room-grid > *, .matgrid > *, .bfstrip > * { min-width:0; }
+.tabletop .chatlog, .tabletop .scorebar, .tabletop .badge { overflow-wrap:anywhere; }
+@media (max-width:1050px) {
+  .tabletop .room-grid { grid-template-columns:minmax(0,1fr); }
+  .tabletop .scorebar, .tabletop .scoreline { flex-wrap:wrap; }
+}
+@media (max-width:720px) {
+  .tabletop.wrap { padding-inline:10px; }
+  header.topbar { padding:8px 10px; gap:6px; flex-wrap:wrap; }
+  header.topbar .badge { max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tabletop button, .tabletop .zone button { min-height:44px; touch-action:manipulation; }
+  .tabletop input, .tabletop select { font-size:16px; min-height:44px; }
+  .tabletop .playmat { padding:8px; }
+  .tabletop .matgrid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 5px; }
+  .tabletop .matgrid.me { grid-template-areas:'hero champ maindeck' 'base base base' 'runedeck runes runes' 'trash trash trash'; }
+  .tabletop .matgrid.opp { grid-template-areas:'trash trash trash' 'runes runes runedeck' 'base base base' 'maindeck champ hero'; }
+  .tabletop .matzone { min-height:84px; padding:10px 4px 6px; }
+  .tabletop .matzone::before { left:4px; font-size:9px; letter-spacing:.3px; padding-inline:2px; }
+  .matzone.z-trash { min-height:44px; }
+  .tabletop .matzone .deckstack { width:48px; height:66px; }
+  .tabletop .matzone .handtile, .matzone .tile { max-width:100%; }
+  .tabletop .handrow { gap:8px; display:grid; grid-template-columns:repeat(auto-fit,minmax(84px,1fr)); }
+  .tabletop .handtile { width:100%; min-width:0; }
+  .tabletop .menu { width:100%; gap:5px; }
+  .tabletop .menu button, .tabletop .tilebtns button { font-size:12px; white-space:normal; overflow-wrap:anywhere; padding:5px; }
+  .tabletop .typechip { font-size:11px; }
+  .tabletop .tilebtns { flex-wrap:wrap; justify-content:center; }
+  .tabletop .matzone img, .tabletop .matzone .handtile .tile-imgwrap { max-width:100%; }
+  .tabletop .oppbar .handslip { min-width:0; flex-wrap:wrap; }
+  .tabletop .wheelbox svg { width:88px; height:88px; }
+  .tabletop .row { gap:6px; }
+  .tabletop .row .badge { max-width:100%; }
+  .tabletop .row button { padding-inline:10px; }
+  .tabletop .table-tools { position:relative; }
+}

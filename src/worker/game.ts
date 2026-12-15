@@ -9,7 +9,8 @@
 // Out of scope (next milestone): spell/gear effects, Legend abilities, Champion
 // Zone, Hidden cards, Stun application (keyword parsed but nothing applies it).
 import cardDb from '../../data/cards.json';
-import spellFxOverrides from '../../data/spell-fx.json';
+import { applyEffects } from '../spells';
+import { banned, eligible } from '../validation';
 
 export interface CardDef {
   code: string; name: string; subtitle?: string; fullName?: string; set?: string;
@@ -21,12 +22,7 @@ export interface CardDef {
   ability?: string;
   imageUrl?: string;
 }
-const DB = new Map<string, CardDef>((cardDb as unknown as CardDef[]).map((c) => [c.code, c]));
-// Spells parsed from raw ability text after the original vendoring: merge fx + targeting metadata.
-for (const [code, parsed] of Object.entries(spellFxOverrides as Record<string, { fx: CardDef['fx']; needUnit?: boolean; unitScope?: string; needBf?: boolean }>)) {
-  const def = DB.get(code);
-  if (def && !(def.fx || []).length) Object.assign(def, parsed);
-}
+const DB = new Map<string, CardDef>(applyEffects(cardDb as unknown as CardDef[]).map((c) => [c.code, c]));
 export const cardDef = (code: string): CardDef | undefined => DB.get(code);
 
 export const VICTORY_SCORE = 8; // rule: Victory Score is 8 in a Duel
@@ -60,6 +56,7 @@ export interface GamePlayer {
   runesBoard: RuneOnBoard[];
   score: number; xp: number;
   ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean;
+  fanfare?: number[];
 }
 export interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 export interface GameState {
@@ -100,7 +97,7 @@ const playerUnitsAt = (s: GameState, bfIdx: number, userId: string): GameUnit[] 
   unitsAt(s, bfIdx).filter((u) => u.ownerId === userId);
 
 /** Effective Might: base + Shield keyword/temp while defending at a battlefield + temp buffs. */
-function effectiveMight(u: GameUnit, defending: boolean): number {
+export function effectiveMight(u: GameUnit, defending: boolean): number {
   const def = cardDef(u.code);
   let m = u.mightSetT !== undefined ? u.mightSetT : (def?.might ?? 0);
   if (defending) m += (def?.kw.shield ?? 0) + (u.shieldT || 0);
@@ -130,7 +127,7 @@ export function buildGame(players: { userId: string; name: string; deckCards: { 
     winnerId: null, battlefields: [], players: {}, log: [],
     chain: [], showdown: null, awaiting: [], spellsPlayed: {},
   };
-  const battlefieldPool = shuffle((cardDb as unknown as CardDef[]).filter((c) => c.type === 'Battlefield'));
+  const battlefieldPool = shuffle((cardDb as unknown as CardDef[]).filter((c) => c.type === 'Battlefield' && !banned(c)));
   players.forEach((p, idx) => {
     const supplied = p.deckCards.map(u=>cardDef(u.code)).filter((c):c is CardDef=>!!c);
     const legends = supplied.filter(c=>c.type==='Legend');
@@ -172,6 +169,7 @@ export function setLegend(s: GameState, userId: string, code: string): string | 
   if (!def || def.type !== 'Legend') return 'Pick a Legend card.';
   const p = s.players[userId];
   if (!p) return 'Not in this game.';
+  if(s.status!=='setup'||p.ready||p.championZone.length)return 'Legend selection is closed.';
   p.legendCode = code; p.legendName = def.name;
   log(s, `${p.name} pledged Legend: ${def.name}.`);
   return null;
@@ -180,17 +178,17 @@ export function setLegend(s: GameState, userId: string, code: string): string | 
 export function takeMulligan(s: GameState, userId: string, replaceIids: string[]): string | null {
   const p = s.players[userId];
   if (!p || s.status !== 'setup') return 'Not in setup.';
-  if (p.mulliganTaken) return 'You already mulliganed.';
+  if (p.mulliganTaken || p.ready) return 'Mulligan is closed.';
   if (replaceIids.length > 2) return 'You may replace at most two cards.';
   const replaced = p.hand.filter((u) => replaceIids.includes(u.iid));
   if (replaced.length !== replaceIids.length) return 'Unknown card in mulligan.';
+  if (p.mainDeck.length < replaced.length) return 'Not enough cards to replace those cards.';
   p.hand = p.hand.filter((u) => !replaceIids.includes(u.iid));
-  p.mainDeck.push(...replaced);
-  p.mainDeck = shuffle(p.mainDeck);
   for (let i = 0; i < replaced.length; i++) {
     const c = p.mainDeck.shift();
     if (c) p.hand.push(c);
   }
+  p.mainDeck.push(...shuffle(replaced));
   p.mulliganTaken = true;
   log(s, `${p.name} replaced ${replaced.length} card${replaced.length === 1 ? '' : 's'} (mulligan).`);
   return null;
@@ -199,6 +197,7 @@ export function takeMulligan(s: GameState, userId: string, replaceIids: string[]
 export function readyUp(s: GameState, userId: string): string | null {
   const p = s.players[userId];
   if (!p || s.status !== 'setup') return 'Not in setup.';
+  if(!p.hand.length && !p.mulliganTaken)drawCards(s,userId,OPENING_HAND);
   p.ready = true;
   log(s, `${p.name} is ready.`);
   const all = Object.values(s.players);
@@ -208,8 +207,6 @@ export function readyUp(s: GameState, userId: string): string | null {
     s.firstPlayerId = all[crypto.getRandomValues(new Uint32Array(1))[0] % all.length].userId;
     s.activePlayer = s.firstPlayerId;
     log(s, `Random first player: ${s.players[s.activePlayer].name}.`);
-    // Rule 117: each player draws an opening hand of 4 (mulligan window already passed).
-    all.forEach((x) => drawCards(s, x.userId, OPENING_HAND));
     beginTurn(s);
   }
   return null;
@@ -232,6 +229,7 @@ export function beginTurn(s: GameState): void {
   me.base.forEach((u) => { u.exhausted = false; });
   me.legendExhausted = false;
   s.spellsPlayed = {};
+  for (const player of Object.values(s.players)) player.fanfare = [];
   for (const bf of s.battlefields) for (const u of bf.units) if (u.ownerId === s.activePlayer) u.exhausted = false;
   log(s, `— Turn ${s.turn}: ${me.name}'s Awaken Phase — everything readies.`);
   // Beginning: score holds (+ Hunt XP), once per battlefield.
@@ -492,10 +490,45 @@ function resolveSpell(s: GameState, userId: string, def: CardDef, target: GameUn
         log(s, `${def.name} readies ${target.name}.${fx.cantMove ? " It can't move this turn." : ''}`);
         break;
       }
+      case 'fanfare':
+        (p.fanfare ??= []).push(3);
+        break;
+      case 'redraw': {
+        const players=Object.values(s.players);
+        for (const player of players) player.trash.push(...player.hand.splice(0));
+        for (const player of players) drawCards(s,player.userId,4);
+        break;
+      }
+      case 'catalyst': {
+        const runes=p.runeDeck.splice(0,2);
+        for (const r of runes) p.runesBoard.push({...r,iid:crypto.randomUUID(),exhausted:true});
+        if(runes.length<2) drawCards(s,userId,1);
+        break;
+      }
+      case 'destroyGear': {
+        const board=[...Object.values(s.players).flatMap(player=>player.base),...s.battlefields.flatMap(b=>b.units)];
+        for (const u of board.filter(c=>cardDef(c.code)?.type==='Gear')) {
+          const loc=locateUnit(s,u.iid);
+          if (loc) killUnit(s,loc);
+        }
+        break;
+      }
+      case 'enemyBlast': {
+        const field=extras?.bfIdx!=null?s.battlefields[extras.bfIdx]:null;
+        if(!field) break;
+        const enemies=field.units.filter(u=>u.ownerId!==userId && cardDef(u.code)?.type!=='Gear');
+        for(const u of enemies) applyDamage(s,u,fx.n ?? 0);
+        const lethal=enemies.filter(u=>u.damage>=effectiveMight(u,field.controllerId===u.ownerId));
+        for(const u of lethal){
+          const loc=locateUnit(s,u.iid);
+          if(loc) killUnit(s,loc);
+        }
+        break;
+      }
       case 'readyAll': {
-        const mine = [...p.base, ...s.battlefields.flatMap((b) => b.units)].filter((u) => u.ownerId === userId);
+        const mine = [...p.base, ...s.battlefields.flatMap((b) => b.units)].filter((u) => u.ownerId === userId && cardDef(u.code)?.type!=='Gear');
         mine.forEach((u) => { u.exhausted = false; u.buffT += fx.n ?? 0; });
-        log(s, `${def.name} readies ${p.name}'s units and gives them +${fx.n} Might this turn.`);
+        log(s, `${def.name} readies ${p.name}'s units.`);
         break;
       }
       case 'aoeShield': {
@@ -691,12 +724,16 @@ export function takeChampion(s: GameState, userId: string, code: string): string
   const p = s.players[userId];
   if (!p || s.status !== 'setup') return 'Not in setup.';
   if (p.championZone.length) return 'Your Champion Zone is already filled.';
+  if(p.ready)return 'Champion selection is closed.';
   const idx = p.mainDeck.findIndex((u) => u.code === code);
   if (idx === -1) return 'That card is not in your Main Deck.';
   const def = cardDef(code);
   if (!def || def.type !== 'Unit') return 'Your chosen champion must be a unit.';
+  if(p.legendName && p.mainDeck.some(u=>eligible(p.legendName!,cardDef(u.code))) && !eligible(p.legendName,def))
+    return 'Choose a champion matching your legend.';
   const [champ] = p.mainDeck.splice(idx, 1);
   p.championZone.push(champ);
+  if(!p.hand.length)drawCards(s,userId,OPENING_HAND);
   log(s, `${p.name} sets their chosen champion face up: ${champ.name}.`);
   return null;
 }
@@ -739,6 +776,10 @@ export function playCard(s: GameState, userId: string, iid: string, bfIdx: numbe
     if (fromChampion) p.championZone = p.championZone.filter((u) => u.iid !== iid);
     else p.hand = p.hand.filter((u) => u.iid !== iid);
     card.exhausted = true; // rule: a unit enters play exhausted
+    if (p.fanfare?.length) {
+      drawCards(s,userId,p.fanfare.length);
+      p.fanfare=p.fanfare.map(left=>left-1).filter(left=>left>0);
+    }
 
     if (bfIdx !== null && s.battlefields[bfIdx]) {
       const bf = s.battlefields[bfIdx];
@@ -803,6 +844,7 @@ export function playCard(s: GameState, userId: string, iid: string, bfIdx: numbe
   }
 
   if (def.type === 'Gear') {
+    if (def.kw.deploy && (bfIdx===null || !s.battlefields[bfIdx])) return 'Deploy this gear at a battlefield.';
     const err = autoPay(s, p, def);
     if (err) return err;
     p.hand = p.hand.filter((u) => u.iid !== iid);
@@ -941,6 +983,8 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
     }
   }
   if (!unit) return 'That unit is not on your board.';
+  if (bfIdx!==null && !s.battlefields[bfIdx]) return 'Choose an existing battlefield.';
+  if ((bfIdx===null && from==='base') || bfIdx===from) return 'Choose a different destination.';
   if (unit.exhausted) return `${unit.name} is exhausted — a unit's move costs an exhaust, so it moves once per turn.`;
   if (unit.cantMove) return `${unit.name} can't move this turn.`;
   unit.exhausted = true; // rule: a unit's own move costs an exhaust

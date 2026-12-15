@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User, Deck, DeckCard } from './api';
 import { api, roomWsUrl } from './api';
 import {remember,rivals} from './Directory';
+import {applyEffects} from '../../src/spells';
+import {eligible} from '../../src/validation';
 import {TableTools, type ToolState, History, CardViewer} from './TableTools';
 
 // ---- Room/tabletop state (freeform mode) ----
@@ -25,7 +27,7 @@ interface CardRow { code: string; name: string; subtitle?: string; fullName?: st
 type Defs = Record<string, CardRow>;
 let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
-  if (!cardsCache) cardsCache = await (await fetch('/cards.json')).json();
+  if (!cardsCache) cardsCache = applyEffects(await (await fetch('/cards.json')).json() as CardRow[]);
   return cardsCache as CardRow[];
 }
 const DOMAIN_COLORS: Record<string, string> = {
@@ -662,7 +664,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
       <p className="rulesnote">
         Rules implemented: 6-phase turns, hold/conquer scoring (first to {VICTORY_SCORE}), rune Energy/Power auto-pay,
         unit movement, interactive showdowns with Focus, combat with Assault/Tank/Shield, the LIFO Chain with [Reaction]
-        cards and counters, legend activated abilities, Hunt XP, ~90 castable spells and gear placement.
+        cards and counters, legend activated abilities, Hunt XP, spell effects and gear placement.
         Play against Riftbot or a friend.
       </p>
     </div>
@@ -679,6 +681,8 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
   const matches = legends.filter((l) => (l.fullName || l.name).toLowerCase().includes(q.toLowerCase())).slice(0, 8);
 
   if (!me) return <p className="note">You are not part of this game.</p>;
+  const units=me.mainDeck.filter(u=>defs[u.code]?.type==='Unit');
+  const champions=units.filter(u=>eligible(me.legendName||'',defs[u.code]));
   return (
     <div className="board">
       <div className="card">
@@ -712,13 +716,14 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
           <>
             <p className="note" style={{ marginTop: 12 }}>Now pick your chosen champion (rule 112 — it leaves your Main Deck and sits face-up in your Champion Zone; you can play it from there later).</p>
             <div className="handrow">
-              {me.mainDeck.filter((u) => (defs[u.code]?.type || 'Unit') === 'Unit').map((u) => (
+              {!champions.length && !!units.length && <p className="note">No matching champion. For practice, choose any unit.</p>}
+              {[...new Map((champions.length?champions:units).map(u=>[u.code,u])).values()].map((u) => (
                 <div key={u.iid} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_champion', code: u.code })}>
                   <div className="tile-imgwrap">
                     <img className="tile-img" src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
                       onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
                   </div>
-                  <span className="uname">{u.name}</span>
+                  <span className="uname">{defs[u.code]?.fullName||u.name}</span>
                 </div>
               ))}
             </div>
@@ -748,11 +753,11 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
           ))}
         </div>
         <div className="row" style={{ marginTop: 10 }}>
-          <button disabled={picked.length === 0 || me.mulliganTaken}
+          <button disabled={picked.length === 0 || me.mulliganTaken || me.ready}
             onClick={() => { send({ type: 'game_mulligan', iids: picked }); setPicked([]); }}>
             Replace {picked.length} card{picked.length === 1 ? '' : 's'}
           </button>
-          <button className="primary" disabled={me.ready} onClick={() => send({ type: 'game_ready' })}>
+          <button className="primary" disabled={me.ready || (!!champions.length && !me.championZone.length)} onClick={() => send({ type: 'game_ready' })}>
             {me.ready ? 'Waiting for opponent…' : 'Ready up'}
           </button>
         </div>
@@ -916,7 +921,11 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
               ? <button onClick={() => { setOpen(false); onStartTarget?.(u.iid, def); }}>Cast → pick target{def.addCost ? ' + cost' : ''}</button>
               : <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>Cast</button>
           )}
-          {def && !isUnit && !castable && <span className="note" style={{ fontSize: 9 }}>{spellWindowOk === false ? 'timing: not now' : 'effect not implemented'}</span>}
+          {def?.type==='Gear' && spellWindowOk && <>
+            {!def.kw?.deploy && <button onClick={()=>{send({type:'game_play',iid:u.iid,bfIdx:null});setOpen(false)}}>Play at base</button>}
+            {def.kw?.deploy && bfNames.map((name,i)=><button key={i} onClick={()=>{send({type:'game_play',iid:u.iid,bfIdx:i});setOpen(false)}}>Deploy to {name}</button>)}
+          </>}
+          {def && !isUnit && !castable && !(def.type==='Gear' && spellWindowOk) && <span className="note">{spellWindowOk === false ? 'Timing window closed' : 'Effect unavailable'}</span>}
         </div>
       )}
     </div>

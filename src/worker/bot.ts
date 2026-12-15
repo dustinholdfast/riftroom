@@ -2,6 +2,7 @@
 // Three difficulty levels: easy (Novice) plays passively, normal (Riftbot) is greedy,
 // hard (Elite) picks winnable fights, reinforces, and answers with [Reaction] cards.
 import cardDb from '../../data/cards.json';
+import {cardDef, effectiveMight} from './game';
 import { GameState, setLegend, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type CardDef } from './game';
 
 export const BOT_ID = 'bot:riftbot';
@@ -18,27 +19,26 @@ export function botDeckCards(level: BotLevel = 'normal'): { code: string; name: 
   const out: { code: string; name: string; imageUrl?: string }[] = [];
   const legend = BOT_LEGEND();
   if (legend) out.push({ code: legend.code, name: legend.name, ...(legend.imageUrl ? { imageUrl: legend.imageUrl } : {}) });
-  const mix: Record<BotLevel, [string, number][]> = {
-    easy: [['Stalwart Poro', 6], ['Mournful Witness', 3], ['Sunlit Guardian', 3]],
-    normal: [['Stalwart Poro', 3], ['Sunlit Guardian', 3], ['Jinx', 3], ['Kraken Hunter', 3]],
-    hard: [['Stalwart Poro', 2], ['Sunlit Guardian', 3], ['Jinx', 3], ['Kraken Hunter', 3], ['Block', 2]],
-  };
-  for (const [name, count] of mix[level]) {
-    const def = byName(name);
-    if (!def) continue;
-    for (let i = 0; i < count; i++) out.push({ code: def.code, name: def.name, ...(def.imageUrl ? { imageUrl: def.imageUrl } : {}) });
+  // Keep the champion and all plays in the legend's Calm/Order domains.
+  const names = ['Shen, Kinkou','Stalwart Poro','Sunlit Guardian','Daring Poro','Solari Shieldbearer',
+    'Vanguard Sergeant','Trifarian Gloryseeker','Noxian Drummer','Clockwork Keeper','Wizened Elder',
+    'Playful Phantom',level==='hard'?'Discipline':'Petty Officer',level==='hard'?'Block':'Wielder of Water','Soaring Scout'];
+  for (const name of names) {
+    const def = db().find(c=>c.set==='ogn' && c.fullName===name);
+    if (!def) throw new Error('Missing bot card: '+name);
+    for (let i = 0; i < (name==='Soaring Scout'?1:3); i++) out.push({code:def.code,name:def.name,imageUrl:def.imageUrl});
   }
   return out;
 }
 
 const readyRunes = (s: GameState): number => s.players[BOT_ID].runesBoard.filter((r) => !r.exhausted).length;
-const unitDef = (code: string): CardDef | undefined => db().find((c) => c.code === code);
+const unitDef = cardDef;
 
 /** Total Might of the enemy units standing at a battlefield (0 if none). */
 function enemyMightAt(s: GameState, idx: number): number {
   return s.battlefields[idx].units
     .filter((u) => u.ownerId !== BOT_ID)
-    .reduce((sum, u) => sum + (unitDef(u.code)?.might ?? 0) + (u.buffT || 0), 0);
+    .reduce((sum, u) => sum + effectiveMight(u,true), 0);
 }
 
 /**
@@ -59,7 +59,7 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
       if (legend) { setLegend(s, BOT_ID, legend.code); return 'pledged legend'; }
     }
     if (!bot.championZone.length) {
-      const champ = bot.mainDeck.find((u) => unitDef(u.code)?.type === 'Unit');
+      const champ = bot.mainDeck.find((u) => u.name==='Shen') ?? bot.mainDeck.find((u) => unitDef(u.code)?.type === 'Unit');
       if (champ) { takeChampion(s, BOT_ID, champ.code); return 'set champion'; }
     }
     if (!bot.ready) { readyUp(s, BOT_ID); return 'readied up'; }
@@ -71,12 +71,14 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
   // --- Priority windows ---
   if (s.chain.length > 0 && s.awaiting.includes(BOT_ID)) {
     // Elite answers with a useful Reaction instead of passing; the others always pass.
-    if (level === 'hard') {
+    if (level === 'hard' && s.chain.at(-1)?.ownerId !== BOT_ID) {
       const bfIdx = s.showdown?.bfIdx;
-      const myUnit = bfIdx !== undefined ? s.battlefields[bfIdx]?.units.find((u) => u.ownerId === BOT_ID) : undefined;
+      const target=s.chain.at(-1)?.targetIid;
+      const myUnit = [...bot.base,...s.battlefields.flatMap(b=>b.units)].find(u=>u.ownerId===BOT_ID && u.iid===target)
+        ?? (bfIdx !== undefined ? s.battlefields[bfIdx]?.units.find((u) => u.ownerId === BOT_ID) : undefined);
       const reaction = bot.hand.find((u) => {
         const d = unitDef(u.code);
-        return d?.kw?.reaction && !d.needUnit === false && u.iid; // Reactions that need a unit target
+        return d?.kw?.reaction && d.needUnit && d.fx?.some(f=>f.k==='shield'||f.k==='buff');
       });
       if (myUnit && reaction) {
         const err = playCard(s, BOT_ID, reaction.iid, null, myUnit.iid, null, null);
@@ -99,27 +101,29 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
     passPriority(s, BOT_ID);
     return 'passed focus';
   }
-  if (s.activePlayer !== BOT_ID || s.phase !== 'main') return null;
+  if (s.chain.length || s.showdown || s.activePlayer !== BOT_ID || s.phase !== 'main') return null;
 
   // --- Main phase ---
   // Legend ability: Elite/Normal use it when affordable and the hand can spare a card.
   const legendDef = bot.legendCode ? unitDef(bot.legendCode) : undefined;
   if (level !== 'easy' && legendDef?.act && !bot.legendExhausted && bot.hand.length >= 2 && readyRunes(s) >= (legendDef.act.energy || 0)) {
-    const err = legendAbility(s, BOT_ID, null, bot.hand[bot.hand.length - 1].iid);
+    const ally=s.battlefields.flatMap(b=>b.units).filter(u=>u.ownerId===BOT_ID && !u.tankT)
+      .sort((a,b)=>effectiveMight(b,true)-effectiveMight(a,true))[0];
+    const err = legendAbility(s, BOT_ID, ally?.iid ?? null, bot.hand[bot.hand.length - 1].iid);
     if (!err) return 'used legend ability';
   }
 
   // Play a unit to the base. Easy plays the cheapest; Normal/Elite the most expensive.
   // Elite keeps 2 Energy ready if it holds a Reaction card — it wants to answer on your turn.
-  const hasReaction = bot.hand.some((u) => unitDef(u.code)?.kw?.reaction);
-  const units = bot.hand.filter((u) => unitDef(u.code)?.type === 'Unit');
+  const hasReaction = bot.hand.some((u) => unitDef(u.code)?.kw?.reaction || u.name==='Block');
+  const units = [...bot.hand,...bot.championZone].filter((u) => unitDef(u.code)?.type === 'Unit');
   const byCostAsc = [...units].sort((a, b) => (unitDef(a.code)?.energy ?? 0) - (unitDef(b.code)?.energy ?? 0));
   const byCostDesc = [...byCostAsc].reverse();
   const order = level === 'easy' ? byCostAsc : byCostDesc;
   for (const u of order) {
     if (level === 'easy' && budget.plays >= 1) break;
     const cost = unitDef(u.code)?.energy ?? 0;
-    if (level === 'hard' && hasReaction && readyRunes(s) - cost < 2) break;
+    if (level === 'hard' && hasReaction && s.battlefields.some(b=>b.controllerId===BOT_ID) && readyRunes(s) - cost < 2) continue;
     const err = playCard(s, BOT_ID, u.iid, null, null, null, null);
     if (!err) { budget.plays++; return `played ${u.name}`; }
   }
@@ -127,10 +131,10 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
   // Move a ready unit. Easy: only to empty, uncontrolled battlefields (never fights).
   // Normal: emptiest non-controlled battlefield. Elite: scores fights and reinforces.
   const readyBase = bot.base.filter((u) => !u.exhausted && !u.cantMove);
-  if (readyBase.length) {
+  if (readyBase.length && !(level==='easy' && budget.moves>=1)) {
     let best: { unit: typeof readyBase[0]; idx: number; score: number } | null = null;
     for (const u of readyBase) {
-      const myMight = (unitDef(u.code)?.might ?? 0) + (u.buffT || 0);
+      const myMight = effectiveMight(u,false) + (unitDef(u.code)?.kw?.assault || 0) + (u.assaultT || 0);
       for (let idx = 0; idx < s.battlefields.length; idx++) {
         const bf = s.battlefields[idx];
         if (level === 'easy' && (bf.units.length > 0 || bf.controllerId)) continue;
@@ -145,7 +149,6 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
       }
     }
     if (best && best.score > 0) {
-      if (level === 'easy' && budget.moves >= 1) return null;
       const err = moveUnit(s, BOT_ID, best.unit.iid, best.idx);
       if (!err) { budget.moves++; return `moved ${best.unit.name}`; }
     }
