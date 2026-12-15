@@ -1,0 +1,147 @@
+.coverage {
+  padding-block: 40px;
+  --mint: #8ee8d2;
+  line-height: 1.5;
+}
+.audit-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.audit-title small {
+  letter-spacing: 0.18em;
+  color: var(--mint);
+  font-weight: 700;
+}
+.audit-title h1 {
+  font-size: clamp(28px, 4vw, 42px);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  margin: 6px 0;
+}
+.coverage button,
+.coverage select,
+.coverage input {
+  min-height: 44px;
+}
+.coverage button:focus-visible,
+.coverage summary:focus-visible {
+  outline: 2px solid var(--mint);
+}
+.audit-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 22px 0 14px;
+}
+.coverage [data-level] {
+  --tone: #bac9de;
+}
+.coverage [data-level='Automated'] {
+  --tone: var(--mint);
+}
+.coverage [data-level='Partial'] {
+  --tone: #f5ca78;
+}
+.coverage [data-level='Unsupported'] {
+  --tone: #f69e93;
+}
+.audit-metrics button {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  border-top: 3px solid var(--tone);
+  padding: 16px;
+  background: linear-gradient(115deg, #1a2c41, #101d2d);
+}
+.audit-metrics button[aria-pressed='true'] {
+  outline: 2px solid var(--tone);
+}
+.audit-metrics strong {
+  font-size: 32px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tone);
+}
+.audit-metrics small,
+.coverage details p,
+.audit-row code {
+  color: #b5c7d9;
+}
+.coverage summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.audit-tools {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.5fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+.audit-tools label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.audit-row {
+  border-top: 1px solid #293c50;
+  overflow-wrap: anywhere;
+}
+.audit-row summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 8px;
+  padding: 14px 10px;
+}
+.audit-row summary strong:before {
+  content: '＋';
+  margin-right: 9px;
+  color: var(--mint);
+}
+.audit-row[open] summary strong:before {
+  content: '−';
+}
+.audit-row summary b {
+  color: var(--tone);
+  justify-self: end;
+  font-size: 14px;
+}
+.audit-row[open],
+.audit-row summary:hover {
+  background: #142335;
+}
+.audit-row > div {
+  padding: 0 34px 18px;
+}
+.audit-row .audit-warning {
+  color: #ffcc74;
+}
+@media (max-width: 720px) {
+  .audit-tools,
+  .audit-metrics,
+  .audit-row summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-tools label:first-child {
+    grid-column: 1/-1;
+  }
+  .audit-row code {
+    justify-self: end;
+    font-size: 11px;
+  }
+  .audit-metrics button {
+    padding: 11px;
+  }
+  .audit-row > div {
+    padding: 0 12px 14px;
+  }
+  .coverage select,
+  .coverage input {
+    font-size: 16px;
+  }
+}

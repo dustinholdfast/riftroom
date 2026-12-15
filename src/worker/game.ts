@@ -427,6 +427,7 @@ export function beginTurn(s: GameState): void {
   for (const bf of s.battlefields)
     for (const u of bf.units) if (u.ownerId === s.activePlayer) u.exhausted = false;
   log(s, `— Turn ${s.turn}: ${me.name}'s Awaken Phase — everything readies.`);
+  s.phase = 'beginning';
   // Beginning: score holds (+ Hunt XP), once per battlefield.
   let held = 0;
   s.battlefields.forEach((bf, i) => {
@@ -435,11 +436,17 @@ export function beginTurn(s: GameState): void {
     }
     if (bf.controllerId === s.activePlayer) {
       held++;
+      if (bf.code === 'ogn-280-298') drawCards(s, me.userId, 1);
+      if (bf.code === 'rad-160-167' && !me.runeDeck.length) {
+        me.score++;
+        log(s, me.name + ' scores an extra point at ' + bf.name + '.');
+      }
       const holding = playerUnitsAt(s, i, me.userId);
       for (const u of holding) {
         if (['ogn-066-298', 'ogn-066a-298'].includes(u.code)) me.score++;
         if (['ven-042-166', 'ven-042a-166', 'ven-170-166'].includes(u.code) && holding.length === 2)
           drawCards(s, me.userId, 1);
+        if (u.code === 'sfd-027-221') drawCards(s, me.userId, 2);
         if (u.code === 'sfd-152-221') me.base.push(token(me, 'gold', 'Gold'), token(me, 'gold', 'Gold'));
         if (u.code === 'sfd-035-221')
           offer(
@@ -479,11 +486,13 @@ export function beginTurn(s: GameState): void {
       `${me.name} holds ${held} battlefield${held === 1 ? '' : 's'}: +${held} point${held === 1 ? '' : 's'} (score ${me.score}).`,
     );
     checkWin(s);
+    if (s.winnerId) return;
   }
   // Channel: 2 runes — 3 on your first turn if you went second (last player).
   const channelCount = !me.firstTurnDone && s.activePlayer !== s.firstPlayerId ? 3 : 2;
   me.firstTurnDone = true;
-  for (let i = 0; i < channelCount && me.runeDeck.length; i++) {
+  const available = Math.min(me.runeDeck.length, channelCount);
+  for (let i = 0; i < available; i++) {
     const r = me.runeDeck.shift() as { code: string; name: string; domain: string };
     me.runesBoard.push({
       iid: crypto.randomUUID(),
@@ -493,7 +502,7 @@ export function beginTurn(s: GameState): void {
       exhausted: false,
     });
   }
-  log(s, `${me.name} channels ${channelCount} runes.`);
+  log(s, `${me.name} channels ${available} runes.`);
   // Draw phase: draw 1.
   drawCards(s, s.activePlayer, 1);
   s.phase = 'main';
@@ -672,6 +681,10 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
     (!alone && loc.u.code === 'unl-156-219')
   )
     drawCards(s, loc.ownerId, 1);
+  if (loc.u.code === 'ogn-096-298') drawCards(s, owner.userId, 1);
+  if (loc.u.code === 'sfd-167-221' && effectiveMight(loc.u, false) >= 5) drawCards(s, owner.userId, 2);
+  if (['unl-172-219','unl-172a-219'].includes(loc.u.code))
+    drawCards(s, owner.userId, s.phase === 'beginning' && s.activePlayer === owner.userId ? 2 : 1);
   if (loc.u.code === 'ogn-075-298') {
     channel(owner, 2);
     drawCards(s, loc.ownerId, 1);
@@ -780,6 +793,14 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
   const field = q.field === undefined ? undefined : s.battlefields[q.field];
   s.decisions!.shift();
   switch (q.action) {
+    case 'captain':
+      if (key0 === 'draw') drawCards(s, id, 1);
+      if (key0 === 'buff' && loc) loc.u.buff = true;
+      break;
+    case 'negotiate':
+      drawCards(s, id, 1);
+      drawCards(s, key0, 1);
+      break;
     case 'retrieve': {
       const u = p.trash.find((x) => x.iid === key0);
       if (u) {
@@ -989,6 +1010,30 @@ function enter(s: GameState, p: GamePlayer, u: GameUnit) {
         p.userId,
       );
       break;
+    case 'sfd-091-221':
+      offer(s, p.userId, 'captain', 'Choose an entry effect', [
+        {id:'draw',label:'Draw one card'}, {id:'buff',label:'Buff this unit'}, {id:'skip',label:'Skip'}
+      ], p.userId, 1, undefined, u.iid);
+      break;
+    case 'rad-099-167': {
+      const others = Object.values(s.players).filter(x=>x!==p);
+      if (others.length === 1) {
+        drawCards(s, p.userId, 1);
+        drawCards(s, others[0].userId, 1);
+      } else if (others.length) offer(s,p.userId,'negotiate','Choose an opponent',
+          others.map(x=>({id:x.userId,label:x.name})),p.userId);
+      break;
+    }
+    case 'ogn-038-298':
+      drawCards(s, p.userId, team.filter(x=>effectiveMight(x,false)>=5).length);
+      break;
+    case 'sfd-027-221':
+      if(p.hand.length<=2) u.exhausted=false;
+      break;
+    case 'unl-040-219':
+      if(p.xp>=6) drawCards(s,p.userId,1);
+      break;
+    case 'ogn-087-298':
     case 'ven-048-166':
       drawCards(s, p.userId, 1);
       break;
@@ -1895,6 +1940,9 @@ function resolveSpell(
         );
         break;
       }
+      case 'mech':
+        p.base.push(token(p, 'mech', 'Mech', 3));
+        break;
       case 'tokenUnits': {
         const n = fx.n ?? 1;
         const might = fx.might ?? 1;
@@ -2519,6 +2567,9 @@ function takeControl(s: GameState, userId: string, bfIdx: number): void {
         userId,
       );
   }
+  if (bf.code === 'sfd-217-221') {
+    drawCards(s, userId, s.battlefields.filter(other => other !== bf && other.controllerId === userId).length);
+  }
   if (!conqueredThisTurn(s, bfIdx)) {
     p.score += 1;
     log(s, `${p.name} CONQUERS ${bf.name}: +1 point (score ${p.score}).`);
@@ -2602,6 +2653,10 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
   // Control: side with surviving units takes/holds the battlefield.
   const atkLeft = playerUnitsAt(s, bfIdx, attackerId);
   const defLeft = bf.units.filter((u) => isUnit(u) && u.ownerId !== attackerId);
+  const victor = atkLeft.length && !defLeft.length ? attackerId :
+    defLeft.length && !atkLeft.length ? defenderId : undefined;
+  if (victor && ['sfd-185-221','sfd-242-221'].includes(s.players[victor].legendCode || ''))
+    drawCards(s,victor,1);
   if (atkLeft.length && !defLeft.length && bf.controllerId !== attackerId) {
     takeControl(s, attackerId, bfIdx);
   } else if (!atkLeft.length && !defLeft.length) {
@@ -2619,6 +2674,10 @@ export function checkWin(s: GameState): void {
     if (p.score >= VICTORY_SCORE) {
       s.status = 'gameover';
       s.winnerId = p.userId;
+      s.decisions = [];
+      s.pendingPass = undefined;
+      s.awaiting = [];
+      s.showdown = null;
       log(s, `★ ${p.name} wins with ${p.score} points (Victory Score ${VICTORY_SCORE})!`);
       return;
     }

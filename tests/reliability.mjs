@@ -96,6 +96,7 @@ function fixture(code) {
   o.base = [make(basic, 'b'), make(gear, 'b')];
   p.trash = [make(basic), make(basic), make(hidden), make(hidden)];
   const field = s.battlefields[0];
+  field.code='fixture-field'; // Isolate the tested card from random battlefield bonuses.
   field.controllerId = 'a';
   field.units = [make(basic), make(basic), make(basic, 'b'), make(basic, 'b')];
   field.units.push({ ...make(gear), code: 'token-bomb' });

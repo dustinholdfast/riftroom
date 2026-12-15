@@ -14,6 +14,11 @@ const effects: Record<string, object> = {
 
 export function applyEffects<T extends { code: string; fx?: unknown[] }>(cards: T[]): T[] {
   for (const card of cards) {
+    // Explicit corrections take precedence over inferred effects in both clients.
+    if (card.code === 'rad-059-167') card.fx = [{ k: 'dmg', n: 10 }, { k: 'draw', n: 2 }];
+    if (card.code === 'ogn-229-298') card.fx = [{ k: 'kill' }];
+    if (card.code === 'ven-051-166') card.fx = [{ k: 'mech' }];
+    if (card.code === 'ven-056-166') card.fx = [{ k: 'draw', n: 2 }];
     if (rules[card.code]) {
       Object.assign(card, { fx: [{ k: 'advanced' }], needUnit: false, needBf: false, addCost: false });
       continue;

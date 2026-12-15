@@ -1,3 +1,4 @@
+import {reviewed} from './review';
 import { rules } from './advanced';
 import overrides from '../data/spell-fx.json';
 
@@ -63,6 +64,7 @@ type Entry = {
 };
 export function support(c: Entry) {
   if (!c?.type) return 'Unsupported';
+  if(reviewed[c.code])return reviewed[c.code].result;
   if (automated.has(c.code) || c.type === 'Rune' || (c.type === 'Unit' && !c.ability)) return 'Automated';
   if (c.type === 'Spell') {
     const rule = rules[c.code];
@@ -100,6 +102,8 @@ const notes: Record<string, string> = {
   capture: 'Uses the low-Might option without spending XP.',
 };
 export function supportNote(c: Entry) {
+  const check=reviewed[c.code];
+  if(check)return check.evidence+'. '+(check.gap||'Core effect checked in a focused scenario.');
   if (c.power && c.domains?.length === 0)
     return 'Missing domain in catalog. Casual play accepts any basic rune for Power. Verify the printed cost and effects.';
   const status = support(c);
