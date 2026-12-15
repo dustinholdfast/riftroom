@@ -110,7 +110,10 @@ try {
     const c=catalog.find(c=>c.fullName===name||c.name===name);
     return {code:c.code,name:c.name,count:[1,1,4][i]};
   });
+  rows[1].preferred=true;
   const saved=await (await api('decks',viewer,{name:'Training',cards:rows})).json();
+  const reopened=(await (await api('decks',viewer)).json()).decks.find(d=>d.id===saved.deck.id);
+  assert.equal(reopened.cards[1].preferred,true);
   assert.equal((await api('play',host,{mode:'casual',deckId:saved.deck.id})).status,404);
   assert.equal((await api('play',viewer,{mode:'ranked',deckId:saved.deck.id})).status,400);
   const queue=async (cookie,mode)=>(await api('play',cookie,{mode})).json();
@@ -156,7 +159,10 @@ try {
   const training=await connect(casual.code,viewer,'Viewer');
   await wait(160);
   const snapshot=training.messages.find(m=>m.type==='state').game;
-  assert.equal(Object.values(snapshot.players).find(p=>p.mainDeck[0]).mainDeck.length,5);
+  const player=Object.values(snapshot.players).find(p=>p.mainDeck[0]);
+  assert.equal(player.mainDeck.length,5);
+  assert.equal(player.preferredChampion,rows[1].code);
+  assert.equal(player.championZone.length,0);
   assert.equal(training.messages.find(m=>m.type==='clock').deadline.reason,'away');
   training.ws.send('fixture:timeout');
   await wait(230);

@@ -307,3 +307,14 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
   .hero { padding-top:32px; }
   .hero h1 { font-size:32px; }
 }
+
+.handrow .setup-choice {
+  width: 122px;
+  padding: 8px;
+  gap: 5px;
+  flex: 0 0 auto;
+  justify-content: end;
+}
+.handrow .setup-choice .uname { font-size: 12px; max-width: 100%; color: var(--text); }
+.handrow .setup-choice small { font-size: 11px; color: #abc0d5; }
+.handrow .setup-choice:has(.badge) { border-color: #bf9cff; background: #27203b; }

@@ -12,7 +12,7 @@ import type { User, Deck, DeckCard } from './api';
 import { api, roomWsUrl } from './api';
 import {remember,rivals} from './Directory';
 import {applyEffects} from '../../src/spells';
-import {eligible} from '../../src/validation';
+import {eligible,legendChampion,cardSearch} from '../../src/validation';
 import {TableTools, type ToolState, History} from './TableTools';
 
 // ---- Room/tabletop state (freeform mode) ----
@@ -27,7 +27,7 @@ const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', batt
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
 interface GameUnit { ganking?:boolean;temporary?:boolean; buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
-interface GamePlayer { played?:number; userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
+interface GamePlayer { preferredChampion?:string; played?:number; userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface ChainItem { id: string; code: string; name: string; ownerId: string; fx?: unknown[]; targetIid?: string }
 interface Showdown { bfIdx: number; starterId: string; focusId: string; passed: number }
@@ -627,11 +627,14 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
   const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => { loadCards().then((c) => setLegends(c.filter((x) => x.type === 'Legend'))); }, []);
-  const matches = legends.filter((l) => (l.fullName || l.name).toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+  const matches = legends.filter(l=>cardSearch(l,q)).slice(0, 8);
 
   if (!me) return <p className="note">You are not part of this game.</p>;
   const units=me.mainDeck.filter(u=>defs[u.code]?.type==='Unit');
   const champions=units.filter(u=>eligible(me.legendName||'',defs[u.code]));
+  const preferred=champions.find(u=>u.code===me.preferredChampion);
+  const options=[...new Map((champions.length?champions:units).map(u=>[u.code,u])).values()]
+    .sort((a,b)=>Number(b.code===preferred?.code)-Number(a.code===preferred?.code));
   return (
     <div className="board">
       <div className="card">
@@ -639,7 +642,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
         {!me.legendCode && (
           <>
             <p className="note">Pick your Champion Legend (rule 111 — it stays in your Legend Zone all game).</p>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search legends…" style={{ marginBottom: 8 }} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Legends or Champions…" style={{ marginBottom: 8 }} />
             <div className="handrow">
               {matches.map((l) => (
                 <div key={l.code} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_legend', code: l.code })}>
@@ -647,7 +650,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
                     <img tabIndex={0} data-card={l.code} className="tile-img" src={l.imageUrl || placeholderFor(l)} alt={l.name}
                       onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(l); }} />
                   </div>
-                  <span className="uname">{l.name}</span>
+                  <span className="uname">{l.name} · {legendChampion(l.name)}</span>
                 </div>
               ))}
             </div>
@@ -664,22 +667,24 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
         {me.legendCode && !(me.championZone || []).length && (
           <>
             <p className="note" style={{ marginTop: 12 }}>Now pick your chosen champion (rule 112 — it leaves your Main Deck and sits face-up in your Champion Zone; you can play it from there later).</p>
+            {preferred&&<p className="note">Your saved preference is first. Confirm it or choose another Champion below.</p>}
             <div className="handrow">
               {!champions.length && !!units.length && <p className="note">No matching champion. For practice, choose any unit.</p>}
-              {[...new Map((champions.length?champions:units).map(u=>[u.code,u])).values()].map((u) => (
-                <div key={u.iid} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_champion', code: u.code })}>
+              {options.map((u) => (
+                <button key={u.iid} className="tile setup-choice" type="button" onClick={() => send({ type: 'game_champion', code: u.code })}>
+                  {preferred?.code===u.code&&<span className="badge">Preferred</span>}
                   <div className="tile-imgwrap">
-                    <img tabIndex={0} data-card={u.code} className="tile-img" src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
+                    <img tabIndex={0} data-card={u.code} className="tile-img" src={u.imageUrl || placeholderFor(u)} title={u.code} alt=""
                       onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
                   </div>
-                  <span className="uname">{defs[u.code]?.fullName||u.name}</span>
-                </div>
+                  <span className="uname">{defs[u.code]?.fullName||u.name}</span><small>{u.code}</small>
+                </button>
               ))}
             </div>
           </>
         )}
         {(me.championZone || []).length > 0 && (
-          <p><b>Champion:</b> {me.championZone[0].name} <span className="badge">in your Champion Zone</span></p>
+          <p><b>Champion:</b> {defs[me.championZone[0].code]?.fullName||me.championZone[0].name} <span className="badge">in your Champion Zone</span></p>
         )}
         <p className="note" style={{ marginTop: 12 }}>
           Battlefields for this game (one per player, chosen at random from three offered — rule 114):

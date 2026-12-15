@@ -13,7 +13,7 @@ import { rules, choices, validateChoices } from '../advanced';
 // See src/support.ts for the boundary between automated and manual effects.
 import cardDb from '../../data/cards.json';
 import { applyEffects } from '../spells';
-import { banned, eligible } from '../validation';
+import { banned, eligible, markedChampion } from '../validation';
 
 export interface CardDef {
   code: string;
@@ -137,6 +137,7 @@ export interface RuneOnBoard {
   exhausted: boolean;
 }
 export interface GamePlayer {
+  preferredChampion?:string;
   userId: string;
   name: string;
   legendCode: string | null;
@@ -253,7 +254,7 @@ function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void
   if (dmg > 0) u.damage += s.fragile || u.fragile ? Math.max(dmg, effectiveMight(u, true) + 100) : dmg;
 }
 export function buildGame(
-  players: { userId: string; name: string; deckCards: { code: string; name: string; imageUrl?: string }[] }[],
+  players: { userId: string; name: string; deckCards: { code: string; name: string; imageUrl?: string; preferred?: boolean }[] }[],
   rngFirst?: string,
 ): GameState {
   const s: GameState = {
@@ -318,6 +319,7 @@ export function buildGame(
     s.players[p.userId] = {
       userId: p.userId,
       name: p.name,
+      preferredChampion: markedChampion(p.deckCards,legend,cardDef),
       legendCode: legend?.code ?? null,
       legendName: legend?.name ?? null,
       legendExhausted: false,
@@ -355,6 +357,7 @@ export function setLegend(s: GameState, userId: string, code: string): string | 
   const p = s.players[userId];
   if (!p) return 'Not in this game.';
   if (s.status !== 'setup' || p.ready || p.championZone.length) return 'Legend selection is closed.';
+  if(p.legendCode!==code)delete p.preferredChampion;
   p.legendCode = code;
   p.legendName = def.name;
   log(s, `${p.name} pledged Legend: ${def.name}.`);
@@ -2293,6 +2296,7 @@ export function takeChampion(s: GameState, userId: string, code: string): string
   )
     return 'Choose a champion matching your legend.';
   const [champ] = p.mainDeck.splice(idx, 1);
+  delete p.preferredChampion;
   p.championZone.push(champ);
   if (!p.hand.length) drawCards(s, userId, OPENING_HAND);
   log(s, `${p.name} sets their chosen champion face up: ${champ.name}.`);

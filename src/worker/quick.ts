@@ -74,7 +74,11 @@ export async function quick(req: Request, env: Env, path: string) {
     const issue = validateList(list, mode === 'ranked');
     if (issue) return json({ error: issue }, 400);
     snapshot = JSON.stringify(
-      list.map(({ code, count }: { code: string; count: number }) => ({ code, count })),
+      list.map(({ code, count, preferred }: import('../validation').DeckRow) => ({
+        code,
+        count,
+        ...(preferred === true ? { preferred: true } : {}),
+      })),
     );
   }
   const code = roomCode();

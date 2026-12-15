@@ -1,3 +1,4 @@
+import {markedChampion} from '../../src/validation';
 import {Quick} from './Quick';
 import React, { useEffect, useState } from 'react';
 import './lobby.css';
@@ -14,7 +15,7 @@ async function loadCards(): Promise<CardRow[]> {
 }
 
 // Parse a decklist like "4 Card Name" / "4x Name" / "4 Name (SET 012)" lines.
-function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unmatched: string[] } {
+export function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unmatched: string[] } {
   const byName = new Map<string, CardRow>();
   for (const c of cards) {
     for (const key of [c.fullName, c.name].filter(Boolean) as string[]) {
@@ -38,7 +39,15 @@ function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unm
     if (prev) prev.count += count;
     else found.set(hit.code, { code: hit.code, name: hit.name, fullName: hit.fullName, imageUrl: hit.imageUrl, count });
   }
-  return { cards: [...found.values()], unmatched };
+  const rows=[...found.values()];
+  const preferred=text.match(/^# Preferred Champion ([\w-]+)\s*$/m)?.[1];
+  const lookup=(code:string)=>cards.find(c=>c.code===code);
+  const legends=rows.filter(r=>lookup(r.code)?.type==='Legend');
+  if(preferred&&legends.length===1&&legends[0].count===1){
+    const code=markedChampion(rows.map(r=>({...r,preferred:r.code===preferred})),lookup(legends[0].code),lookup);
+    if(code)found.get(code)!.preferred=true;
+  }
+  return { cards: rows, unmatched };
 }
 
 export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: string) => void }) {
@@ -152,11 +161,12 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
           </form> : !decks.length ? <p>Build or import a deck to bring cards to the table, or enter a room without one.</p> :
           <div className="choices">{decks.map(d => {
             const chosen = active.id === d.id;
-            const image = d.cards.find(c => c.imageUrl)?.imageUrl;
+            const preferred=d.cards.find(c=>c.preferred);
+            const image = preferred?.imageUrl||d.cards.find(c => c.imageUrl)?.imageUrl;
             return <button className="choice" disabled={busy} key={d.id} aria-pressed={chosen} onClick={() => choose(d.id)}>
               <span className="cover">{image ? <img src={image} alt="" loading="lazy" onError={e => e.currentTarget.hidden = true} /> : '◇'}</span>
               <span><strong>{d.name}</strong><small>{d.cards.reduce((sum,c) => sum+c.count,0)} cards</small>
-                <small>{d.cards.slice(0,3).map(c => c.name).join(' · ')}</small></span>
+                <small>{preferred?'Preferred · '+(preferred.fullName||preferred.name):d.cards.slice(0,3).map(c => c.name).join(' · ')}</small></span>
               <span className="pick">{chosen ? '✓ Active' : 'Select'}</span>
             </button>;
           })}</div>}

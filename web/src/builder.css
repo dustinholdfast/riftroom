@@ -198,4 +198,278 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.builder .pile h3 { margin:0; padding:10px 4px; font-size:13px; color:var(--accent-2); background:var(--panel); position:sticky; top:0; }
+.builder .pile h3 {
+  margin: 0;
+  padding: 10px 4px;
+  font-size: 13px;
+  color: var(--accent-2);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+}
+
+/* Deck identity and role filters */
+.builder :is(.lineup, #card-library) {
+  scroll-margin-top: 105px;
+  min-width: 0;
+}
+.builder .role-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.builder .role-slot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid #544633;
+  background: linear-gradient(105deg, #29251f, #131e2c 65%);
+  border-radius: 14px;
+}
+.builder .role-slot + .role-slot {
+  border-color: #493b65;
+  background: linear-gradient(105deg, #27203b, #131e2c 65%);
+}
+.builder .role-slot img {
+  width: 62px;
+  aspect-ratio: 744/1039;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.builder .role-slot > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.builder .role-slot b {
+  display: block;
+  margin: 5px 0;
+  font-size: 17px;
+}
+.builder .role-slot select {
+  margin: 4px 0;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.builder .role-slot button {
+  font-weight: 600;
+}
+.builder .role-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #ffd16a;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  font-size: 12px;
+}
+.builder .role-mark[data-kind='Champion'] {
+  color: #d1b4ff;
+}
+.builder .role-mark[data-kind='Signature'] {
+  color: #84d4ff;
+}
+.builder .role-labels {
+  display: flex;
+  gap: 5px 9px;
+  flex-wrap: wrap;
+  align-items: center;
+  color: #b7c9dc;
+  font-size: 12px;
+}
+.builder .gallery article > .role-labels {
+  min-height: 23px;
+  margin-bottom: 4px;
+}
+.builder .gallery article {
+  min-width: 0;
+}
+.builder .gallery article[data-eligible='true'] .art {
+  border-color: #af8aea;
+  box-shadow: 0 0 0 2px #b892ef26;
+}
+.builder .art:disabled {
+  opacity: 1;
+}
+.builder .role-labels strong,
+.builder .role-counts [data-valid='true'] b,
+.builder .role-domains [data-match='true'] {
+  color: var(--accent-2);
+}
+.builder .role-warning,
+.builder .deck-checks li {
+  color: #ffb39e;
+}
+.builder .role-domains {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+.builder .role-domains [data-match='true'] {
+  border-bottom: 1px solid #49796d;
+}
+.builder .role-counts,
+.builder .role-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.builder .role-counts {
+  margin-top: 12px;
+  gap: 6px 20px;
+  color: #abc0d5;
+  font-size: 13px;
+}
+.builder .role-counts b {
+  font-variant-numeric: tabular-nums;
+  color: #ffda93;
+  margin-left: 4px;
+}
+.builder .role-filters {
+  margin-bottom: 12px;
+}
+.builder .domain-key {
+  margin-bottom: 10px;
+}
+.builder [aria-pressed='true'] {
+  background: #193838;
+  color: #94edda;
+  border-color: #72cdb9;
+}
+.builder .choose-print {
+  width: 100%;
+  font-size: 13px;
+  padding: 6px;
+}
+.builder .deck-checks {
+  background: #0d1520;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.builder .deck-checks ul {
+  padding-left: 18px;
+  margin: 7px 0 10px;
+  line-height: 1.5;
+  max-height: 165px;
+  overflow: auto;
+}
+.builder .deck-checks li + li {
+  margin-top: 4px;
+}
+.builder .back-to-lineup {
+  display: inline-block;
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+.builder .pile .inspect {
+  min-width: 0;
+}
+.builder button:focus-visible,
+.builder select:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+@media (max-width: 940px) {
+  .builder .role-slots {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .builder .role-slot {
+    padding: 11px;
+    gap: 10px;
+  }
+}
+@media (max-width: 820px) {
+  .builder :is(.lineup, #card-library) {
+    scroll-margin-top: 202px;
+  }
+  .builder .role-filters button,
+  .builder .role-slot button,
+  .builder .choose-print {
+    min-height: 44px;
+  }
+  .builder .role-slot select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 540px) {
+  .builder .role-slot {
+    flex-wrap: wrap;
+  }
+  .builder .role-slot img {
+    width: 46px;
+  }
+  .builder .role-slot > div {
+    flex-basis: calc(100% - 62px);
+  }
+  .builder .role-slot button {
+    width: 100%;
+  }
+  .builder .role-counts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .builder .role-counts span:last-child {
+    grid-column: 1/-1;
+  }
+  .builder .role-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .builder .role-filters button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .builder .gallery article > .role-labels {
+    align-content: end;
+    min-height: 40px;
+  }
+  .builder .gallery .inspect {
+    max-width: 100%;
+  }
+  .builder aside {
+    padding: 12px;
+  }
+}
+
+.builder .lineup-summary {
+  display: none;
+}
+.builder .back-to-lineup {
+  position: sticky;
+  top: -18px;
+  padding: 10px 0;
+  width: 100%;
+  background: var(--panel);
+  z-index: 1;
+}
+@media (max-width: 820px) {
+  .builder .lineup-summary {
+    display: flex;
+    flex-basis: 100%;
+    min-width: 0;
+    gap: 8px;
+    font-size: 13px;
+    justify-content: space-between;
+  }
+  .builder .lineup-summary a:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .builder .lineup-summary a:last-child {
+    white-space: nowrap;
+    color: #ffd16a;
+  }
+  .builder .back-to-lineup {
+    position: static;
+  }
+  .builder aside {
+    scroll-margin: 202px;
+  }
+}

@@ -1,6 +1,6 @@
 // Tiny API + WebSocket client.
 export interface User { id: string; email: string; name: string }
-export interface DeckCard { code: string; name: string; fullName?: string; imageUrl?: string; count: number }
+export interface DeckCard { preferred?: boolean; code: string; name: string; fullName?: string; imageUrl?: string; count: number }
 export interface Deck { id: string; name: string; cards: DeckCard[] }
 
 const j = async (r: Response) => {
@@ -32,7 +32,7 @@ export const api = {
 
 export const roomWsUrl = (code: string, name: string, deck: DeckCard[] | null): string => {
   const q = new URLSearchParams({ name });
-  if (deck) q.set('deck', JSON.stringify(deck.flatMap((c) => Array.from({ length: c.count }, () => ({ code: c.code, name: c.name, imageUrl: c.imageUrl })))));
+  if (deck) q.set('deck', JSON.stringify(deck.flatMap((c) => Array.from({ length: c.count }, (_, i) => ({ code: c.code, name: c.name, imageUrl: c.imageUrl, ...(c.preferred && i===0 ? {preferred:true} : {}) })))));
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/api/rooms/${code}/ws?${q}`;
 };

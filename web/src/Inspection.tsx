@@ -1,3 +1,4 @@
+import {role,legendChampion,signatureOwner} from '../../src/validation';
 import {support,supportNote} from '../../src/support';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,9 +19,12 @@ type Card = {
 };
 const label = (c: Card) => c.fullName || c.name;
 function Details({ card: c }: { card: Card }) {
+  const def={...c,type:c.type||'',domains:c.domains||[]};
+  const kind=role(def);
   const keywords = Object.keys(c.kw || {}).filter((k) => c.kw?.[k]);
   return (
     <section className="lens-copy">
+      {kind&&<strong>{[kind,kind==='Legend'?legendChampion(c.name):signatureOwner(def)].filter(Boolean).join(' · ')}</strong>}
       <strong>{[c.type, ...(c.domains || []), c.code].filter(Boolean).join(' · ')}</strong>
       <div>
         {(['energy', 'power', 'might'] as const).map(

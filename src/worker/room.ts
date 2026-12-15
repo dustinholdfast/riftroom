@@ -79,6 +79,7 @@ export function forViewer(msg: unknown, viewer: string) {
       if(copy.game?.status==='playing')for(const zone of [p.mainDeck,p.runeDeck])zone.splice(0,zone.length,...Array(zone.length).fill(null));
       continue;
     }
+    delete p.preferredChampion;
     for (const zone of [p.hand,p.mainDeck,p.runeDeck]) zone.splice(0,zone.length,...Array(zone.length).fill(null));
   }
   if(copy.game?.decisions?.length){
@@ -93,7 +94,7 @@ export class RoomDO implements DurableObject {
   private ready: string[] = [];
   private state: RoomState | null = null;
   private game: GameState | null = null;
-  private decks = new Map<string, { code: string; name: string; imageUrl?: string }[]>(); // userId -> connected deck
+  private decks = new Map<string, { code: string; name: string; imageUrl?: string; preferred?:boolean }[]>(); // userId -> connected deck
   private sockets = new Map<WebSocket, { userId: string }>();
   private storage: DurableObjectStorage;
 
@@ -715,7 +716,7 @@ export class RoomDO implements DurableObject {
   private startGame(players: { userId: string; name: string }[]): void {
     this.ready=[];
     this.undo=undefined;
-    const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
+    const deckFor = (uid: string) => (this.decks.get(uid) || []).map((c) => ({ iid: crypto.randomUUID(), code: c.code, name: c.name, ...(c.preferred===true?{preferred:true}:{}), ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }));
     this.game = buildGame(players.map((p) => ({ userId: p.userId, name: p.name, deckCards: deckFor(p.userId) })));
     this.log(`Game started with ${players.length} player(s): ${players.map((p) => p.name).join(' vs ')}. Pick a Legend, mulligan, then ready up.`);
     this.broadcast(this.snapshot());

@@ -3,7 +3,7 @@ import { support } from '../support';
 import { cardDef } from './game';
 import { botDeckCards } from './bot';
 
-type Row = { code: string; count: number };
+import type { DeckRow as Row } from '../validation';
 export function validateList(raw: unknown, ranked: boolean) {
   if (!Array.isArray(raw) || !raw.length || raw.length > 200) return 'Choose a saved deck.';
   const rows = raw as Row[];
@@ -39,8 +39,13 @@ export function roster(json: string | undefined) {
   if (!json) return botDeckCards();
   if (json === 'reactions') return botDeckCards('hard');
   const rows = JSON.parse(json) as Row[];
-  return rows.flatMap(({ code, count }) => {
+  return rows.flatMap(({ code, count, preferred }) => {
     const c = cardDef(code)!;
-    return Array.from({ length: count }, () => ({ code, name: c.name, imageUrl: c.imageUrl }));
+    return Array.from({ length: count }, (_, i) => ({
+      code,
+      name: c.name,
+      imageUrl: c.imageUrl,
+      ...(preferred === true && i === 0 ? { preferred: true } : {}),
+    }));
   });
 }
