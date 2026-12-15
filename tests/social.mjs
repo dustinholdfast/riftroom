@@ -8,6 +8,11 @@ const bundle = await build({
     import app, {RoomDO as Table} from './src/worker/index.ts';
     export class RoomDO extends Table {
       async webSocketMessage(ws,msg) {
+        if(msg==='fixture:timeout'){
+          const old=await this.storage.get('deadline');
+          await this.storage.put('deadline',{...old,until:Date.now()-1});
+          await this.alarm();return;
+        }
         if(msg==='fixture:choice'){
           const who=this.userIdFor(ws);
           this.game.status='playing';
@@ -100,10 +105,19 @@ try {
   const host = await login('Host'),
     guest = await login('Guest'),
     viewer = await login('Viewer');
+  const catalog=JSON.parse(readFileSync('data/cards.json','utf8'));
+  const rows=['Eye of Twilight','Shen, Kinkou','Stalwart Poro'].map((name,i)=>{
+    const c=catalog.find(c=>c.fullName===name||c.name===name);
+    return {code:c.code,name:c.name,count:[1,1,4][i]};
+  });
+  const saved=await (await api('decks',viewer,{name:'Training',cards:rows})).json();
+  assert.equal((await api('play',host,{mode:'casual',deckId:saved.deck.id})).status,404);
+  assert.equal((await api('play',viewer,{mode:'ranked',deckId:saved.deck.id})).status,400);
   const queue=async (cookie,mode)=>(await api('play',cookie,{mode})).json();
   assert.equal((await api('play','',{mode:'casual'})).status,401);
   assert.equal((await queue(host,'ranked')).waiting,true);
-  assert.equal((await queue(viewer,'casual')).waiting,true);
+  assert.equal((await (await api('play',viewer,{mode:'casual',deckId:saved.deck.id})).json()).waiting,true);
+  await db.prepare('UPDATE decks SET cards_json=? WHERE id=?').bind('[]',saved.deck.id).run();
   const pair=await queue(guest,'ranked');
   assert(pair.code);
   assert.equal((await queue(host,'ranked')).code,pair.code);
@@ -137,7 +151,22 @@ try {
   const replay=await (await api('play/'+pair.code,host)).json();
   assert.equal(replay.at(-1).status,'gameover');
   assert(!JSON.stringify(replay).includes('mainDeck'));
-  assert.equal((await queue(host,'casual')).code,(await queue(viewer,'casual')).code);
+  const casual=await queue(host,'casual');
+  assert.equal(casual.code,(await queue(viewer,'casual')).code);
+  const training=await connect(casual.code,viewer,'Viewer');
+  await wait(160);
+  const snapshot=training.messages.find(m=>m.type==='state').game;
+  assert.equal(Object.values(snapshot.players).find(p=>p.mainDeck[0]).mainDeck.length,5);
+  assert.equal(training.messages.find(m=>m.type==='clock').deadline.reason,'away');
+  training.ws.send('fixture:timeout');
+  await wait(230);
+  assert.equal(training.messages.filter(m=>m.type==='game').at(-1).game.status,'gameover');
+  const afterTimeout=await (await api('play',viewer)).json();
+  assert.equal(afterTimeout.stats.points,1000);
+  assert.equal(afterTimeout.stats.games,0);
+  assert.equal(afterTimeout.history.length,0);
+  assert.equal((await queue(viewer,'casual')).waiting,true);
+  console.log('PASS: custom deck ownership, validation, frozen roster, disconnect timeout, casual rating');
   console.log('PASS: mode separation, two seats, reconnect, result, ratings and private turns');
   const rooms = async () => (await (await api('rooms', viewer)).json()).rooms;
   assert.equal((await api('rooms')).status, 401);

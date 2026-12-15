@@ -92,7 +92,7 @@ function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
         <div className="play-actions"><a className="tour-link" href="#demo">Learn the controls</a> <a className="tour-link" href="#practice">Practice vs bot</a>
         <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play online'}</button></div>
         <div className="features wrap">
-          <div className="feature"><h3>Quick Play</h3><p>Find a casual or ranked opponent. Both players start with the same Shen deck.</p></div>
+          <div className="feature"><h3>Quick Play</h3><p>Find a casual or ranked opponent. Choose a starter or bring a saved deck.</p></div>
           <div className="feature"><h3>Deck builder</h3><p>Import a list and see which cards need manual play before you start.</p></div>
           <div className="feature"><h3>Private tables</h3><p>Share a six-character code with a signed-in friend to play your own decks.</p></div>
           <div className="feature"><h3>Match history</h3><p>Resume a Quick Play match or review the board at the end of each turn.</p></div>

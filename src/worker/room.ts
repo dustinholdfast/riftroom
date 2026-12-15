@@ -1,3 +1,5 @@
+import {deadline,type Deadline} from './clock';
+import {roster} from './lineup';
 // RoomDO: one Durable Object instance per game room. WebSocket realtime,
 // server-authoritative state, manual tabletop controls (Riftbound-style zones).
 export interface CardInstance {
@@ -127,6 +129,38 @@ export class RoomDO implements DurableObject {
     }
     return this.state as RoomState;
   }
+  private async updateClock(){
+    const g=this.game;
+    if(!this.state?.mode||!g)return;
+    const prior=await this.storage.get<Deadline>('deadline');
+    const next=deadline(g,id=>this.isOnline(id),prior);
+    if(next){
+      if(next!==prior)await this.storage.put('deadline',next);
+      await this.storage.setAlarm(next.until);
+    }else if(prior){
+      await this.storage.delete('deadline');
+      await this.storage.deleteAlarm();
+    }
+    this.broadcast({type:'clock',deadline:next||null});
+  }
+
+  async alarm(){
+    await this.load();
+    const g=this.game;
+    if(!this.state?.mode||!g)return;
+    const prior=await this.storage.get<Deadline>('deadline');
+    const next=deadline(g,id=>this.isOnline(id),prior);
+    if(next&&next===prior&&next.until<=Date.now()){
+      const started=g.status==='playing';
+      g.status='gameover';
+      g.winnerId=started?Object.keys(g.players).find(id=>id!==next.who)!:null;
+      g.log.push({t:Date.now(),text:g.players[next.who].name+(next.reason==='away'?' did not reconnect.':' ran out of time.')});
+      await this.checkpoint();
+      this.broadcastGame();
+    }else if(g.status==='gameover')await this.checkpoint();
+    await this.updateClock();
+  }
+
   private async checkpoint() {
     const g=this.game,s=this.state;
     if(!s?.mode||!g)return;
@@ -136,8 +170,8 @@ export class RoomDO implements DurableObject {
       fields:g.battlefields.map(f=>({name:f.name,units:f.units.map(u=>g.players[u.ownerId]?.name+' · '+u.name)}))};
     const key='turn:'+String(g.turn).padStart(6,'0');
     await this.storage.put({[key]:frame,game:g});
-    if(g.status==='gameover'&&g.winnerId){
-      await this.env.DB.prepare('UPDATE pairings SET winner=?,finished=? WHERE code=? AND winner IS NULL')
+    if(g.status==='gameover'){
+      await this.env.DB.prepare('UPDATE pairings SET winner=?,finished=? WHERE code=? AND finished IS NULL')
         .bind(g.winnerId,Date.now(),s.code).run();
     }
   }
@@ -199,7 +233,9 @@ export class RoomDO implements DurableObject {
         const q=url.searchParams;
         const seats=['a','b'].map(k=>({userId:q.get(k)!,name:q.get('n'+k)||'Player'}));
         for(const seat of seats){
-          const deck=botDeckCards('normal');
+          const saved=await this.env.DB.prepare('SELECT cards FROM match_decks WHERE uid=? AND code=?')
+            .bind(seat.userId,q.get('code')).first<{cards:string}>();
+          const deck=roster(saved?.cards);
           const room=await this.ensureRoom(seat.userId,seat.name);
           room.mode=q.get('mode')!;
           room.code=q.get('code')!;
@@ -254,6 +290,7 @@ export class RoomDO implements DurableObject {
     this.broadcast({ type: 'state', state, game: this.game });
     this.syncTools();
     this.broadcastPresence();
+    await this.updateClock();
     await this.publish();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -346,10 +383,11 @@ export class RoomDO implements DurableObject {
     if(s.mode){
       if(msg.type==='concede' && this.game && this.game.status!=='gameover'){
         const opponent=Object.keys(this.game.players).find(id=>id!==userId)!;
+        this.game.winnerId=this.game.status==='playing'?opponent:null;
         this.game.status='gameover';
-        this.game.winnerId=opponent;
         this.game.log.push({t:Date.now(),text:me.name+' conceded.'});
         await this.checkpoint();
+        await this.updateClock();
         this.broadcastGame();
         return;
       }
@@ -638,7 +676,7 @@ export class RoomDO implements DurableObject {
       this.syncTools();
     }
     await this.save();
-    if(isMove)await this.checkpoint();
+    if(isMove){await this.checkpoint();await this.updateClock()}
   }
 
   private socketsMapUsernames(): { userId: string; name: string }[] {
@@ -704,6 +742,7 @@ export class RoomDO implements DurableObject {
       await this.save();
     }
     this.broadcastPresence();
+    await this.updateClock();
     await this.publish();
   }
 

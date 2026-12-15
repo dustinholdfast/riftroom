@@ -1,3 +1,4 @@
+import type { Deck } from './api';
 import React, { useEffect, useState } from 'react';
 type Match = { code: string; mode: string; created: number; winner: string | null; opponent: string };
 type Profile = {
@@ -12,12 +13,16 @@ type Frame = {
   players: { name: string; score: number; base: string[] }[];
   fields: { name: string; units: string[] }[];
 };
-async function play<T>(method = 'GET', mode?: string, path = ''): Promise<T> {
+async function play<T>(method = 'GET', mode?: string, path = '', deckId = ''): Promise<T> {
   const res = await fetch('/api/play' + path, {
     method,
-    body: mode ? JSON.stringify({ mode }) : undefined,
+    body: mode ? JSON.stringify({ mode, deckId }) : undefined,
   });
-  if (!res.ok) throw Error('Unable to reach Quick Play. Please retry.');
+  if (!res.ok)
+    throw Error(
+      ((await res.json().catch(() => ({}))) as { error?: string }).error ||
+        'Unable to reach Quick Play. Please retry.',
+    );
   return res.json();
 }
 function Replay({ code }: { code: string }) {
@@ -60,7 +65,8 @@ function Replay({ code }: { code: string }) {
     </section>
   );
 }
-export function Quick({ uid, join }: { uid: string; join: (code: string) => void }) {
+export function Quick({ uid, join, decks }: { decks: Deck[]; uid: string; join: (code: string) => void }) {
+  const [deckId, setDeckId] = useState('');
   const [profile, setProfile] = useState<Profile>();
   const [mode, setMode] = useState('');
   const [elapsed, setElapsed] = useState(0);
@@ -80,7 +86,7 @@ export function Quick({ uid, join }: { uid: string; join: (code: string) => void
     const clock = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
     async function poll() {
       try {
-        const result = await play<{ code?: string }>('POST', mode);
+        const result = await play<{ code?: string }>('POST', mode, '', deckId);
         if (stopped) return;
         if (result.code) {
           join(result.code);
@@ -123,9 +129,36 @@ export function Quick({ uid, join }: { uid: string; join: (code: string) => void
         <a href="#practice">Practice vs bot</a>
       </div>
       <p>
-        Both players use the Shen starter. Ranked wins earn 16 points and losses cost 16. Casual games
-        leave your rating unchanged.
+        Ranked games use Standard checks and move your rating by 16 points. Casual games leave it unchanged.
+        Both queues allow 90 seconds to reconnect and 3 minutes per uninterrupted turn or response window.
+        Canceled setup does not count as a match.
       </p>
+      {!active && (
+        <label className="fld">
+          Match deck
+          <select
+            value={deckId}
+            disabled={!!mode || cancel}
+            onChange={(e) => {
+              setDeckId(e.target.value);
+              setError('');
+            }}
+          >
+            <option value="">Shen · Units</option>
+            <option value="reactions">Shen · Reactions</option>
+            {decks.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          {deckId && deckId !== 'reactions' && (
+            <small>
+              Review Rules coverage in the deck builder. Manual effects will not resolve automatically.
+            </small>
+          )}
+        </label>
+      )}
       {active ? (
         <button className="primary" onClick={() => join(active.code)}>
           Resume {active.mode} match · {active.opponent}

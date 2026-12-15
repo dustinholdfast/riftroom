@@ -1,3 +1,4 @@
+import { isFighter, might } from '../../src/combat';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameState, Defs } from './room';
 import { choices, rules } from '../../src/advanced';
@@ -98,6 +99,17 @@ export function Result({ game, userId }: Props) {
   );
 }
 
+export function canTarget(d: Defs[string], unit: Piece, uid: string, defs: Defs, field: boolean) {
+  const lookup = (code: string) => defs[code];
+  if (isFighter(unit, lookup) === !!d.fx?.some((f) => f.gear)) return false;
+  if (d.unitScope === 'friendly' && unit.ownerId !== uid) return false;
+  if (d.unitScope === 'enemy' && unit.ownerId === uid) return false;
+  if (d.fx?.some((f) => (f.bf && !field) || (f.dom && !lookup(unit.code)?.domains.includes(f.dom))))
+    return false;
+  const max = d.fx?.find((f) => f.maxMight !== undefined)?.maxMight;
+  return max === undefined || might(unit, false, lookup) <= max;
+}
+
 // Resource and timing hint only. The worker validates final targets and payment.
 export function availability(game: GameState, p: Player, u: Piece, defs: Defs) {
   const d = defs[u.code];
@@ -117,6 +129,20 @@ export function availability(game: GameState, p: Player, u: Piece, defs: Defs) {
   if ((d.power || 0) > p.runesBoard.filter((r) => !domains.length || domains.includes(r.domain)).length)
     return 'Need power';
   if (d.type === 'Spell' && !d.fx?.length) return 'Manual';
+  const lookup = (code: string) => defs[code];
+  const fields = game.battlefields.flatMap((b) => b.units);
+  const board = [...fields, ...Object.values(game.players).flatMap((x) => x.base)];
+  if (d.addCost && !board.some((x) => isFighter(x, lookup) && x.ownerId === p.userId && !x.exhausted))
+    return 'Need ready unit';
+  if (d.needUnit && !board.some((x) => canTarget(d, x, p.userId, defs, fields.includes(x))))
+    return 'No target';
+  const top = defs[game.chain.at(-1)?.code || ''];
+  if (top && d.fx?.some((f) => f.k === 'counter')) {
+    if (d.code === 'ogn-045-298' && ((top.energy || 0) > 4 || (top.power || 0) > 1)) return 'Over cost limit';
+    if (d.code === 'rad-041-167' && (top.power || 0) < 2) return 'Needs 2+ power spell';
+  }
+  if (rules[u.code]?.effect === 'combatBlast' && !game.showdown) return 'Needs combat';
+  if (rules[u.code]?.effect === 'cheapCounter' && (top?.energy || 0) > 4) return 'Over cost limit';
   const rule = rules[u.code];
   if (rule) {
     const opts = choices(game, p.userId, u.code, u.iid, (k) => defs[k]);
@@ -203,7 +229,7 @@ function positions(root: HTMLElement) {
     const r = el.getBoundingClientRect();
     const area =
       el.closest<HTMLElement>('[data-field]')?.dataset.field ??
-      (el.closest('.handrow') ? 'hand' : el.closest('.z-champ') ? 'champ' : 'base');
+      (el.closest('.handrow,.hand-cards') ? 'hand' : el.closest('.z-champ') ? 'champ' : 'base');
     map.set(el.dataset.piece || 'deck', {
       el,
       x: r.left + r.width / 2 + scrollX,

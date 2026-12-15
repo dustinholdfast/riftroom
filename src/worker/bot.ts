@@ -1,3 +1,4 @@
+import {combat,isFighter} from '../combat';
 import {decide} from './game';
 // Server-side bot opponent — plays inside the RoomDO, no socket needed.
 // Three difficulty levels: easy (Novice) plays passively, normal (Riftbot) is greedy,
@@ -133,7 +134,7 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
 
   // Move a ready unit. Easy: only to empty, uncontrolled battlefields (never fights).
   // Normal: emptiest non-controlled battlefield. Elite: scores fights and reinforces.
-  const readyBase = bot.base.filter((u) => !u.exhausted && !u.cantMove);
+  const readyBase = bot.base.filter((u) => isFighter(u,cardDef) && !u.exhausted && !u.cantMove && !u.stunned);
   if (readyBase.length && !(level==='easy' && budget.moves>=1)) {
     let best: { unit: typeof readyBase[0]; idx: number; score: number } | null = null;
     for (const u of readyBase) {
@@ -146,7 +147,11 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
         let score: number;
         if (level === 'easy') score = 1;
         else if (eMight === 0) score = bf.controllerId === BOT_ID ? 2 : 3; // free takeover
-        else if (level === 'hard') score = myMight > eMight ? 4 : 0;      // only pick fights it wins
+        else if (level === 'hard') {
+          // Include deployed gear, allies, buffs and duel bonuses in the same calculation as combat.
+          const fight=combat([...bf.units,u],BOT_ID,cardDef);
+          score=fight.atkMight>fight.defMight?4:0;
+        }
         else score = myMight >= eMight ? 1 : 0;                            // Normal fights fair odds
         if (!best || score > best.score) best = { unit: u, idx, score };
       }

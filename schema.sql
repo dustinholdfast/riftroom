@@ -54,3 +54,8 @@ CREATE TABLE IF NOT EXISTS pairings (
 );
 CREATE INDEX IF NOT EXISTS pairs_a ON pairings(a,created);
 CREATE INDEX IF NOT EXISTS pairs_b ON pairings(b,created);
+
+CREATE TABLE IF NOT EXISTS match_decks (
+  uid TEXT NOT NULL, code TEXT NOT NULL, cards TEXT NOT NULL,
+  PRIMARY KEY(uid,code)
+);

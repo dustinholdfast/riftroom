@@ -1,7 +1,10 @@
-import {MatchBar,Result,Aim,availability,useTableFeedback,useTableSettings} from './Match';
+import type {Deadline} from '../../src/worker/clock';
+import {Hand} from './Hand';
+import {combat,might,isFighter} from '../../src/combat';
+import {canTarget,MatchBar,Result,Aim,useTableFeedback,useTableSettings} from './Match';
 import {Cast,Pending} from './Choices';
 import {rules} from '../../src/advanced';
-import {support} from '../../src/support';
+
 import {useInspection} from './Inspection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User, Deck, DeckCard } from './api';
@@ -40,12 +43,23 @@ const DOMAIN_COLORS: Record<string, string> = {
   Order: '#e0a63c', Chaos: '#d16ba5', Colorless: '#8fa3ba',
 };
 
+function MatchClock({deadline,name}:{deadline:Deadline;name:string}){
+  const [now,tick]=useState(Date.now);
+  useEffect(()=>{const t=window.setInterval(()=>tick(Date.now()),1000);return()=>clearInterval(t)},[]);
+  const left=Math.max(0,Math.ceil((deadline.until-now)/1000));
+  return <div className="match-clock" data-urgent={left<=30} role="timer">
+    <b>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</b>
+    {name} · {deadline.reason==='away'?'Reconnect before time runs out':'Time left to act'} · {deadline.turn===0?"Timeout cancels setup":"Timeout forfeits the match"}
+  </div>
+}
+
 export function RoomView({ code, user }: { code: string; user: User }) {
   const [state, setState] = useState<RoomState | null>(null);
   const settings=useTableSettings();
   const [wide,setWide]=useState(false);
   const [game, setGame] = useState<GameState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [clock,setClock]=useState<Deadline|null>(null);
   const [closed,setClosed] = useState(false);
   const [retry,setRetry]=useState(0);
   const [tools,setTools]=useState<ToolState>({ready:[]});
@@ -118,6 +132,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
             return g;
           };
           if (msg.type === 'state') { failures.current=0; setConnected(true); setState(msg.state); if (msg.game !== undefined) {setGame(norm(msg.game));refresh(n=>n+1)} }
+          else if(msg.type==='clock')setClock(msg.deadline);
           else if(msg.type==='table_tools')setTools(msg);
           else if (msg.type === 'chat_sync') setState(s=>s?{...s,chat:msg.chat}:s);
           else if (msg.type === 'presence_snapshot') setPresence(Object.fromEntries(msg.players.map((p:PlayerState)=>[p.id,p.online])));
@@ -172,7 +187,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
           <h2 style={{ margin: 0 }}>Room</h2>
           <span className="roomcode">{code}</span>
           <span className="badge">{state.mode||(state.publicRoom?'Public 1v1':'Private')}</span>
-          {state.mode ? game?.status==='gameover'?<a href="#lobby">View results</a>:<button onClick={()=>{if(confirm('Concede this match? This counts as a loss.'))send({type:'concede'})}}>Concede</button>:<button onClick={async()=>{
+          {state.mode ? game?.status==='gameover'?<a href="#lobby">View results</a>:<button onClick={()=>{if(confirm(game?.status==='setup'?'Cancel setup without a result?':'Concede this match? This counts as a loss.'))send({type:'concede'})}}>{game?.status==='setup'?'Cancel setup':'Concede'}</button>:<button onClick={async()=>{
             try{await navigator.clipboard.writeText(link);setInvite('Copied');setTimeout(()=>setInvite(''),2500)}
             catch{setInvite(link)}
           }}>Copy invite link</button>}
@@ -202,6 +217,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
       {game ? (
         <div className="room-grid">
           <div>
+            {clock&&game.status!=='gameover'&&<MatchClock deadline={clock} name={clock.who===user.id?'You':state.players[clock.who]?.name||'Opponent'}/>}
             <GameView still={settings.still} ctx={settings.ctx} key={revision} game={game} userId={user.id} send={send} />
           </div>
           <SidePanel state={state} game={game} chatText={chatText} setChatText={setChatText} send={send} />
@@ -248,7 +264,9 @@ function TurnStrip({ game, userId, send }: { game: GameState; userId: string; se
   const myFocus = sd?.focusId === userId;
   return (
     <>
-      <MatchBar game={game} userId={userId} send={send}/>
+      <div className="turn-console"><MatchBar game={game} userId={userId} send={send}/>
+        {me&&<nav aria-label="Jump to table area">{[['battlefields','Fields'],['your-base','Base'],['your-hand','Hand · '+me.hand.length]].map(([id,label])=>
+          <button key={id} onClick={()=>{const el=document.getElementById(id);el?.focus({preventScroll:true});el?.scrollIntoView({block:'start'})}}>{label}</button>)}</nav>}</div>
       {sd && (
         <div className="card" style={{ padding: '8px 14px', marginBottom: 8, borderColor: '#b3554d' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -340,7 +358,8 @@ function Trash({p,defs}:{p:GamePlayer;defs:Defs}){
  {p.banished.map(u=><button key={u.iid} className="lens-link" data-card={u.code} data-inspect>{defs[u.code]?.fullName||u.name}</button>)}</details>:null}</div>;
 }
 
-function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
+function PlayerHalf({ champion,p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
+  champion?:React.ReactNode;
   p: GamePlayer; defs: Defs; userId: string; send: (m: object) => void; isMyTurn: boolean; me: boolean;
   bfNames: string[]; dragProps?: { onDragStart: (d: { kind: 'move' | 'play'; iid: string }) => void; baseDrop?: Record<string, unknown> };
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
@@ -349,7 +368,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
   const legend = p.legendCode ? defs[p.legendCode] : undefined;
   const champ = (p.championZone || [])[0];
   return (
-    <div className={`matgrid ${me ? 'me' : 'opp'}`}>
+    <div id={me?"your-base":undefined} tabIndex={me?-1:undefined} className={`matgrid ${me ? 'me' : 'opp'}`}>
       {me ? (
         <>
           <MatZone label="Hero" area="hero">
@@ -377,15 +396,14 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
           </MatZone>
           <MatZone label="Champion" area="champ">
             {champ
-              ? <ChampionTile u={champ} def={defs[champ.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn}
-                  draggable={isMyTurn && !champ.exhausted} onDragStart={() => dragProps?.onDragStart?.({ kind: 'play', iid: champ.iid })} />
+              ? champion
               : <div className="empty-slot">No champion</div>}
           </MatZone>
           <MatZone label="Base" area="base">
             <div className="miniunits" {...(dragProps?.baseDrop || {})}>
               {p.base.map((u) => me
                 ? <BaseTile select={isTargetable?.(u)?()=>onUnitClick?.(u):undefined} key={u.iid} u={u} defs={defs} send={send} bfCount={bfNames.length} isMyTurn={isMyTurn}
-                    draggable={isMyTurn && !u.exhausted} onDragStart={() => dragProps?.onDragStart?.({ kind: 'move', iid: u.iid })} />
+                    draggable={isMyTurn && !u.exhausted&&!u.cantMove&&isFighter(u,k=>defs[k])} onDragStart={() => dragProps?.onDragStart?.({ kind: 'move', iid: u.iid })} />
                 : <CardTile key={u.iid} u={u} def={defs[u.code]}
                     onClick={onUnitClick && isTargetable?.(u) ? () => onUnitClick(u) : undefined}
                     highlight={!!isTargetable?.(u)} />)}
@@ -467,23 +485,19 @@ export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx
     const cancel=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){setTargeting(null);setDragging(null)}};
     window.addEventListener('keydown',cancel);return()=>window.removeEventListener('keydown',cancel);
   },[]);
+  useEffect(()=>{
+    if(targeting&&!rules[targeting.spellCode])requestAnimationFrame(()=>{
+      const el=document.querySelector<HTMLElement>('.arena [data-aim],.arena .hand-card[data-hint="Discard"]');
+      if(el){el.scrollIntoView({block:'center'});el.focus({preventScroll:true})}
+    })
+  },[targeting]);
   if(game.status==='gameover')return <Result game={game} userId={userId}/>;
   if (game.status === 'setup') return <SetupView game={game} userId={userId} send={send} defs={defs} />;
 
   const me = game.players[userId];
   const opp = Object.values(game.players).filter((p) => p.userId !== userId);
-  const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main'&&!game.chain.length&&!game.showdown&&!game.decisions?.length;
+  const isMyTurn = !targeting && game.status === 'playing' && game.activePlayer === userId && game.phase === 'main'&&!game.chain.length&&!game.showdown&&!game.decisions?.length;
   const bfNames = game.battlefields.map((b) => b.name);
-  const iHavePriority = game.awaiting[0]===userId;
-  const myFocus = game.showdown?.focusId === userId;
-  const canOpenHand = !game.decisions?.length&&(game.chain.length?iHavePriority:game.showdown?myFocus:isMyTurn);
-  // What the current window allows: main = anything; showdown = Action/Reaction; chain = Reaction only.
-  const spellWindowOk = (def?: CardRow) => {
-    if (game.chain.length > 0) return !!def?.kw?.reaction;
-    if (game.showdown) return !!(def?.kw?.action || def?.kw?.reaction);
-    return true;
-  };
-
   const spellDef = targeting?.spellCode ? defs[targeting.spellCode] : undefined;
   const stages: { k: 'addCost' | 'discard' | 'unit' | 'bf'; label: string }[] = [];
   if (targeting && spellDef) {
@@ -501,22 +515,10 @@ export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx
   const atBf = (u: GameUnit) => game.battlefields.some((b) => b.units.some((x) => x.iid === u.iid));
   const unitOk = (u: GameUnit) => {
     if (!targeting || !stage) return false;
-    const gear=defs[u.code]?.type==='Gear'||['token-gold','token-bomb'].includes(u.code);
-    if(gear!==!!(stage.k==='unit'&&spellDef?.fx?.some(f=>f.gear)))return false;
-    if (stage.k === 'addCost') return u.ownerId === userId && !u.exhausted;
-    if (stage.k === 'unit') {
-      const scope = (targeting.forLegend ? spellDef?.act?.unitScope : spellDef?.unitScope) || 'any';
-      if (scope === 'friendly' && u.ownerId !== userId) return false;
-      if (scope === 'enemy' && u.ownerId === userId) return false;
-      const fxList = targeting.forLegend ? spellDef?.act?.fx : spellDef?.fx;
-      if (fxList?.some((f) => f.bf) && !atBf(u)) return false;
-      const dom = targeting.forLegend ? undefined : spellDef?.fx?.find((f) => f.dom)?.dom;
-      if (dom && !(defs[u.code]?.domains || []).includes(dom)) return false;
-      const maxMight = !targeting.forLegend ? spellDef?.fx?.find((f) => f.maxMight)?.maxMight : undefined;
-      if (maxMight !== undefined && (defs[u.code]?.might ?? 0) + (u.buffT || 0) > maxMight) return false;
-      return true;
-    }
-    return false;
+    if(stage.k==='addCost')return isFighter(u,k=>defs[k])&&u.ownerId===userId&&!u.exhausted;
+    if(!spellDef||stage.k!=='unit')return false;
+    const def=targeting.forLegend?{...spellDef,fx:spellDef.act?.fx,unitScope:spellDef.act?.unitScope}:spellDef;
+    return canTarget(def,u,userId,defs,atBf(u));
   };
   const advance = (collected: Record<string, string | number>) => {
     if (!targeting) return;
@@ -567,8 +569,8 @@ export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx
       {(dragging||stage)&&<Aim source={dragging?.iid||(targeting?.forLegend?targeting.spellCode:targeting?.iid)||''}/>}
       <TurnStrip game={game} userId={userId} send={send} />
       {game.decisions?.length?<Pending key={game.decisions[0].key} game={game} userId={userId} send={send}/>:targeting&&spellDef&&rules[spellDef.code]?<Cast key={targeting.iid} game={game} send={send} defs={defs} code={spellDef.code} iid={targeting.iid} userId={userId} close={()=>setTargeting(null)}/>:null}
-      {targeting && stages.length > 0 && (
-        <div className="card" style={{ padding: '8px 14px', marginBottom: 8, borderColor: 'var(--accent-2)' }}>
+      {targeting && stages.length > 0 && !rules[targeting.spellCode] && (
+        <div className="card target-step" style={{ padding: '8px 14px', marginBottom: 8, borderColor: 'var(--accent-2)' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span>🎯 <b>{targeting.forLegend ? 'Legend ability' : spellDef?.name}</b> ({targeting.stageIdx + 1}/{stages.length}): {stages[targeting.stageIdx]?.label} — click a highlighted target.</span>
             <button onClick={() => setTargeting(null)}>Cancel</button>
@@ -589,39 +591,29 @@ export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx
               bfNames={bfNames} onUnitClick={onUnitClick} isTargetable={isTargetable} onStartTarget={onStartTarget} />
           </div>
         ))}
-        <div className="bfstrip">
+        <div className="bfstrip" id="battlefields" tabIndex={-1}>
           {game.battlefields[0] && (
-            <Battlefield choose={needsBf?onBfClick:undefined} idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[0].controllerId ? game.players[game.battlefields[0].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(0) : undefined} dragging={!!dragging} />
           )}
           <div className="wheelbox"><ScoreWheel game={game} userId={userId} /></div>
           {game.battlefields[1] && (
-            <Battlefield choose={needsBf?onBfClick:undefined} idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[1].controllerId ? game.players[game.battlefields[1].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(1) : undefined} dragging={!!dragging} />
           )}
         </div>
-        {me && <PlayerHalf p={me} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me
+        {me && <PlayerHalf p={me} champion={<Hand champion game={game} userId={userId} defs={defs} send={send} target={onStartTarget}
+          discard={false} choose={onHandCardClick} busy={!!targeting||!!game.decisions?.length}
+          fallback={placeholderFor} drag={iid=>setDragging(iid?{kind:'play',iid}:null)}/>} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me
           bfNames={bfNames} dragProps={dragProps} onUnitClick={onUnitClick} isTargetable={isTargetable} onStartTarget={onStartTarget} />}
       </div>
-      {me && (
-        <div>
-          <div className="zonehead">My hand ({me.hand.length}) — drag a unit to the board, or click for options</div>
-          <div className="handrow" onDragEnd={()=>setDragging(null)}>
-            {me.hand.map((u) => (
-              <HandTile hint={availability(game,me,u,defs)} key={u.iid} u={u} def={defs[u.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn} canPlay={canOpenHand} spellWindowOk={spellWindowOk(defs[u.code])}
-                onStartTarget={(iid, def) => setTargeting({ iid, spellCode: def.code, stageIdx: 0, collected: {} })}
-                onHandCardClick={onHandCardClick}
-                discardPick={!!targeting && stage?.k === 'discard'}
-                onDragStart={() => setDragging({ kind: 'play', iid: u.iid })} />
-            ))}
-            {me.hand.length === 0 && <span className="empty-hint">No cards in hand.</span>}
-          </div>
-        </div>
-      )}
+      {me&&<Hand game={game} userId={userId} defs={defs} send={send} target={onStartTarget}
+        discard={stage?.k==='discard'} choose={onHandCardClick} busy={!!targeting||!!game.decisions?.length}
+        fallback={placeholderFor} drag={iid=>setDragging(iid?{kind:'play',iid}:null)}/>}
 
     </div>
   );
@@ -729,12 +721,14 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
   );
 }
 
-function Battlefield({ choose,idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
-  choose?:(idx:number)=>void;idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
+function Battlefield({ showdown,choose,idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
+  showdown:Showdown|null;choose?:(idx:number)=>void;idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
   onDragStart?: (d: { kind: 'move' | 'play'; iid: string }) => void;
   drop?: Record<string, unknown>; dragging?: boolean;
 }) {
+  const lookup=(code:string)=>defs[code];
+  const fight=showdown?.bfIdx===idx?combat(bf.units,showdown.starterId,lookup):null;
   const mine = bf.controllerId === userId;
   const theirs = !!bf.controllerId && !mine;
   return (
@@ -746,40 +740,48 @@ function Battlefield({ choose,idx, bf, userId, send, isMyTurn, defs, controllerN
           <div>
             <button className="bf-name lens-link" data-card={bf.code} data-inspect>{bf.name}</button>
             <div className="bf-ctrl">
-              {controllerName ? <><span className="who">{mine?'Your control':controllerName+' controls'}</span></> : <span className="free">uncontrolled — first unit here takes it</span>}
+              {controllerName ? <><span className="who">{mine?'Your control':controllerName+' controls'}</span></> : <span className="free">Open</span>}
             </div>
           </div>
           <span className="badge">Battlefield {idx + 1}</span>
         </div>
       </div>
+      {fight&&<div className="clash" role="status">
+        <span>{showdown?.starterId===userId?'You attack':'They attack'} <b>{fight.atkMight}</b></span>
+        <small>Might</small>
+        <span><b>{fight.defMight}</b> {showdown?.starterId===userId?'They defend':'You defend'}</span>
+      </div>}
       {choose&&<button className="choose-field" data-aim onClick={()=>choose(idx)}>Target {bf.name}</button>}
       <div className="bf-units">
         {bf.units.map((u) => (
-          <div key={u.iid} className="tile">
-            <div draggable={u.ownerId === userId && isMyTurn && !u.exhausted}
+          <div key={u.iid} className="tile" data-side={u.ownerId===userId?'ally':'rival'}>
+            <small>{u.ownerId===userId?'Yours':'Opponent'}{u.stunned?' · Stunned':''}</small>
+            <div draggable={u.ownerId === userId && isMyTurn && !u.exhausted&&!u.cantMove&&isFighter(u,lookup)}
               onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.({ kind: 'move', iid: u.iid }); }}>
               <CardTile u={u} def={defs[u.code]}
                 onClick={onUnitClick && isTargetable?.(u) ? () => onUnitClick(u) : undefined}
                 highlight={!!isTargetable?.(u)} />
             </div>
             <span className="uname">{u.name}</span>
-            {u.ownerId === userId && isMyTurn && !u.exhausted && defs[u.code]?.type!=='Gear' && (
+            {u.ownerId === userId && isMyTurn && !u.exhausted && !u.cantMove && isFighter(u,lookup) && !isTargetable?.(u) && (
               <div className="tilebtns">
                 <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>
               </div>
             )}
           </div>
         ))}
-        {bf.units.length === 0 && <span className="empty-hint">Empty — a unit arriving here triggers a showdown to take control.</span>}
+        {bf.units.length === 0 && <span className="empty-hint">No units here.</span>}
       </div>
     </div>
   );
 }
 
 function CardTile({ u, def, onClick, highlight, grayed }: { u: GameUnit; def?: CardRow; onClick?: () => void; highlight?: boolean; grayed?: boolean }) {
+  const value=might(u,false,()=>def);
   const cls = `tile-img ${u.exhausted ? 'ex' : ''}`.trim();
   return (
-    <div data-piece={u.iid} data-aim={highlight||undefined} className="tile-imgwrap" style={onClick ? { cursor: 'pointer' } : undefined} onClick={onClick} >
+    <div data-piece={u.iid} data-aim={highlight||undefined} role={onClick?'button':undefined} tabIndex={onClick?0:undefined} aria-label={onClick?'Target '+u.name:undefined}
+      onKeyDown={e=>{if(onClick&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onClick()}}} className="tile-imgwrap" style={onClick ? { cursor: 'pointer' } : undefined} onClick={onClick} >
       <img tabIndex={0} data-card={u.code} className={cls}
         style={highlight ? { outline: '2px solid var(--accent-2)' } : grayed ? { opacity: 0.4 } : undefined}
         src={u.imageUrl || placeholderFor(u)}
@@ -787,37 +789,9 @@ function CardTile({ u, def, onClick, highlight, grayed }: { u: GameUnit; def?: C
         alt={u.name}
         onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
       {def && def.energy != null && <span className="stat energy" title="Energy cost">{def.energy}</span>}
-      {def && def.might != null && <span className="stat might" title="Might">{def.might}</span>}
+      {isFighter(u,()=>def)&&<span className="stat might" title="Current Might before combat bonuses">{value}</span>}
       {u.damage > 0 && <span className="stat dmg" title="Damage marked">{u.damage}</span>}
       {(u.buffT!==0||u.buff||u.empowered)&&<span className="stat buff" title="Might change">{u.empowered?'E ':''}{(u.buffT||0)+(u.buff?1+(u.bonus||0):0)}</span>}
-    </div>
-  );
-}
-
-function ChampionTile({ u, def, send, bfNames, isMyTurn, draggable, onDragStart }: {
-  u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean; draggable?: boolean; onDragStart?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="handtile">
-      <div data-piece={u.iid} className="tile-imgwrap" style={{ cursor: isMyTurn ? 'pointer' : 'default' }}
-        draggable={!!draggable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}
-        onClick={() => setOpen(!open)}>
-        <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
-          title={def ? `${def.fullName || def.name} (your chosen champion — play it from here later)` : u.name} alt={u.name}
-          onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
-        {def && def.energy != null && <span className="stat energy">{def.energy}</span>}
-        {def && def.type === 'Unit' && def.might != null && <span className="stat might">{def.might}</span>}
-      </div>
-      <span className="uname">{u.name}</span>
-      {open && isMyTurn && !u.exhausted && (
-        <div className="menu">
-          <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>→ My base</button>
-          {bfNames.map((n, i) => (
-            <button key={i} onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: i }); setOpen(false); }}>→ {n.length > 14 ? `BF${i + 1}` : n}</button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -830,61 +804,11 @@ function BaseTile({ select,u, defs, send, bfCount, isMyTurn, draggable, onDragSt
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
       <CardTile u={u} def={defs[u.code]} onClick={select} highlight={!!select} />
       <span className="uname">{u.name}</span>
-      {!select && isMyTurn && !u.exhausted && defs[u.code]?.type!=='Gear' && bfCount > 0 && (
+      {!select && isMyTurn && !u.exhausted && !u.cantMove && isFighter(u,k=>defs[k]) && bfCount > 0 && (
         <div className="tilebtns">
           {Array.from({ length: bfCount }, (_, i) => (
             <button key={i} onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: i })}>→ BF{i + 1}</button>
           ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function HandTile({ hint,u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, discardPick, onStartTarget, onHandCardClick, onDragStart }: {
-  hint:string;u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean; canPlay?: boolean;
-  spellWindowOk?: boolean; discardPick?: boolean; onStartTarget?: (iid: string, def: CardRow, forLegend?: boolean) => void; onHandCardClick?: (u: GameUnit) => void; onDragStart?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const isUnit = def?.type === 'Unit';
-  const powerLabel = def?.power ? ` + ${def.power} ${def.domains.filter((d) => d !== 'Colorless').join('/') || 'Power'}` : '';
-  const cost = def ? `${def.energy ?? 0} energy${powerLabel}` : '';
-  const castable = def?.type === 'Spell' && !!def.fx?.length && spellWindowOk !== false;
-  const openNow = open && canPlay;
-  return (
-    <div title={hint==='Ready'?'Timing and resource check passed. Targets and extra costs are checked when casting.':undefined} data-hint={hint} className={`handtile ${discardPick ? 'targetable' : ''}`}
-      draggable={!!(isMyTurn && isUnit)}
-      onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
-      <div data-piece={u.iid} className="tile-imgwrap" style={{ cursor: canPlay ? 'pointer' : 'default' }}
-        onClick={() => { if (discardPick) { onHandCardClick?.(u); } else setOpen(!open); }}>
-        <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
-          title={def ? `${def.fullName || def.name}${def.type !== 'Unit' ? ` (${def.type})` : ''} · cost ${cost}${def.ability ? ' — ' + def.ability.slice(0, 160) : ''}` : u.name} alt={u.name}
-          onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
-        {def && def.energy != null && <span className="stat energy">{def.energy}</span>}
-        {def && def.type === 'Unit' && def.might != null && <span className="stat might">{def.might}</span>}
-      </div>
-      <span className="uname">{u.name}</span>
-      <span className="typechip">{def?.type || ''}{cost ? ` · ${cost}` : ''}</span>
-      {hint&&hint!=='Wait'&&<small className="play-hint">{hint}</small>}
-      {openNow && (
-        <div className="menu">
-          {def&&<span className="note">{support(def)}</span>}
-          {isUnit && <>
-            <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>→ My base</button>
-            {bfNames.map((n, i) => (
-              <button key={i} onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: i }); setOpen(false); }}>→ {n.length > 14 ? `BF${i + 1}` : n}</button>
-            ))}
-          </>}
-          {castable && def && (
-            rules[def.code] || def.needUnit || def.needBf || def.addCost
-              ? <button onClick={() => { setOpen(false); onStartTarget?.(u.iid, def); }}>Cast → pick target{def.addCost ? ' + cost' : ''}</button>
-              : <button onClick={() => { send({ type: 'game_play', iid: u.iid, bfIdx: null }); setOpen(false); }}>Cast</button>
-          )}
-          {def?.type==='Gear' && spellWindowOk && <>
-            {!def.kw?.deploy && <button onClick={()=>{send({type:'game_play',iid:u.iid,bfIdx:null});setOpen(false)}}>Play at base</button>}
-            {def.kw?.deploy && bfNames.map((name,i)=><button key={i} onClick={()=>{send({type:'game_play',iid:u.iid,bfIdx:i});setOpen(false)}}>Deploy to {name}</button>)}
-          </>}
-          {def && !isUnit && !castable && !(def.type==='Gear' && spellWindowOk) && <span className="note">{spellWindowOk === false ? 'Timing window closed' : 'Effect unavailable'}</span>}
         </div>
       )}
     </div>

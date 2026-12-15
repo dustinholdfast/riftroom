@@ -1,3 +1,4 @@
+import {combat,might,isFighter} from '../combat';
 import { rules, choices, validateChoices } from '../advanced';
 // Riftbound rules engine (Core Rules rev 2026-10-09) for Riftroom.
 // Implemented: 6-phase turn structure (Awaken, Beginning+hold scoring, Channel,
@@ -224,13 +225,7 @@ const playerUnitsAt = (s: GameState, bfIdx: number, userId: string): GameUnit[] 
 
 /** Effective Might: base + Shield keyword/temp while defending at a battlefield + temp buffs. */
 export function effectiveMight(u: GameUnit, defending: boolean): number {
-  const def = cardDef(u.code);
-  let m = u.mightSetT !== undefined ? u.mightSetT : (u.tokenMight ?? def?.might ?? 0);
-  if (defending) m += (def?.kw.shield ?? 0) + (u.shieldT || 0);
-  if (u.empowered && u.code === 'ven-007-166') m++;
-  if (u.buff) m += 1 + (u.bonus || 0);
-  m += u.buffT || 0;
-  return Math.max(0, m);
+  return might(u,defending,cardDef);
 }
 // Only public board events. Keep combat hits visible even if cleanup runs before the next snapshot.
 function impact(s: GameState, u: GameUnit, delta: number) {
@@ -253,11 +248,6 @@ function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void
   if (dmg > 0) impact(s, u, -dmg);
   if (dmg > 0) u.damage += s.fragile || u.fragile ? Math.max(dmg, effectiveMight(u, true) + 100) : dmg;
 }
-function assaultBonus(u: GameUnit): number {
-  const def = cardDef(u.code);
-  return (def?.kw.assault ?? 0) + (u.assaultT || 0); // +N Might while attacker
-}
-
 export function buildGame(
   players: { userId: string; name: string; deckCards: { code: string; name: string; imageUrl?: string }[] }[],
   rngFirst?: string,
@@ -923,12 +913,7 @@ function afterSpell(s: GameState, userId: string) {
 function isEquipment(u: GameUnit) {
   return cardDef(u.code)?.type === 'Gear' && /\bEquip\b/.test(cardDef(u.code)?.ability || '');
 }
-function isUnit(u: GameUnit) {
-  return (
-    cardDef(u.code)?.type === 'Unit' ||
-    (u.code.startsWith('token-') && !['token-gold', 'token-bomb'].includes(u.code))
-  );
-}
+function isUnit(u:GameUnit){ return isFighter(u,cardDef); }
 function board(s: GameState) {
   return [...s.battlefields.flatMap((b) => b.units), ...Object.values(s.players).flatMap((p) => p.base)];
 }
@@ -2574,22 +2559,9 @@ function updateControl(s: GameState, bfIdx: number): void {
 
 export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): void {
   const bf = s.battlefields[bfIdx];
-  const atk = playerUnitsAt(s, bfIdx, attackerId);
-  const def = bf.units.filter((u) => isUnit(u) && u.ownerId !== attackerId);
-  const defenderId = def[0]?.ownerId;
-  if (!defenderId) return;
-  const aura = (id: string, code: string) =>
-    bf.units.filter((u) => u.ownerId === id && u.code === code).length;
-  const strength = (u: GameUnit, defending: boolean) =>
-    effectiveMight(u, defending) *
-      (['sfd-110-221', 'sfd-110a-221'].includes(u.code) && atk.length === 1 && def.length === 1 ? 2 : 1) +
-    (defending
-      ? 2 * aura(u.ownerId, 'rad-044-167')
-      : aura(u.ownerId, 'rad-002-167') +
-        (u.code === 'unl-154-219' && atk.length > 1 ? 2 : 0) +
-        assaultBonus(u));
-  const atkMight = atk.reduce((a, u) => a + (u.stunned ? 0 : strength(u, false)), 0);
-  const defMight = def.reduce((a, u) => a + (u.stunned ? 0 : strength(u, true)), 0);
+  const {atk,def,strength,atkMight,defMight}=combat(bf.units,attackerId,cardDef);
+  const defenderId=def[0]?.ownerId;
+  if(!defenderId)return;
   log(
     s,
     `Combat at ${bf.name}: attacker ${s.players[attackerId].name} ${atkMight} Might vs defender ${s.players[defenderId].name} ${defMight} Might.`,

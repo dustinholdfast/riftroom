@@ -1,3 +1,4 @@
+import { validateList } from './lineup';
 import { json, roomCode } from './util';
 import { currentUser, type Env } from './auth';
 
@@ -8,7 +9,7 @@ export async function quick(req: Request, env: Env, path: string) {
     now = Date.now();
   const sql = (s: string, ...args: (string | number)[]) => env.DB.prepare(s).bind(...args);
   const mine = '(a=? OR b=?)';
-  const open = 'winner IS NULL AND ' + mine;
+  const open = 'finished IS NULL AND ' + mine;
   const replay = path.match(/^\/api\/play\/([A-Z2-9]{6})$/);
   if (replay && req.method === 'GET') {
     const code = replay[1];
@@ -27,7 +28,7 @@ export async function quick(req: Request, env: Env, path: string) {
   if (req.method === 'GET') {
     const [history, stats, leaders] = await env.DB.batch([
       sql(
-        `SELECT code,mode,created,winner,display_name opponent FROM pairings JOIN users ON users.id=CASE WHEN a=? THEN b ELSE a END WHERE ${mine} ORDER BY created DESC LIMIT 20`,
+        `SELECT code,mode,created,winner,display_name opponent FROM pairings JOIN users ON users.id=CASE WHEN a=? THEN b ELSE a END WHERE ${mine} AND (winner IS NOT NULL OR finished IS NULL) ORDER BY created DESC LIMIT 20`,
         id,
         id,
         id,
@@ -50,16 +51,37 @@ export async function quick(req: Request, env: Env, path: string) {
     });
   }
   if (req.method === 'DELETE') {
-    await sql('DELETE FROM waiting WHERE uid=?', id).run();
+    await env.DB.batch([
+      sql('DELETE FROM waiting WHERE uid=?', id),
+      sql("DELETE FROM match_decks WHERE uid=? AND code=''", id),
+    ]);
     return json((await sql('SELECT code FROM pairings WHERE ' + open, id, id).first()) || {});
   }
   if (req.method !== 'POST') return json({ error: 'Unsupported method' }, 405);
-  const { mode } = await req.json<{ mode: string }>().catch(() => ({ mode: '' }));
+  const { mode, deckId } = await req
+    .json<{ mode: string; deckId?: string }>()
+    .catch(() => ({ mode: '', deckId: '' }));
   if (mode !== 'casual' && mode !== 'ranked') return json({ error: 'Choose a queue.' }, 400);
+  let snapshot = '';
+  if (deckId === 'reactions') snapshot = deckId;
+  else if (deckId) {
+    if (typeof deckId !== 'string') return json({ error: 'Choose a saved deck.' }, 400);
+    const row = await sql('SELECT cards_json FROM decks WHERE user_id=? AND id=?', id, deckId).first<{
+      cards_json: string;
+    }>();
+    if (!row) return json({ error: 'Deck unavailable.' }, 404);
+    const list = JSON.parse(row.cards_json);
+    const issue = validateList(list, mode === 'ranked');
+    if (issue) return json({ error: issue }, 400);
+    snapshot = JSON.stringify(
+      list.map(({ code, count }: { code: string; count: number }) => ({ code, count })),
+    );
+  }
   const code = roomCode();
   // A single D1 transaction reserves the two seats, even with simultaneous polls.
   const results = await env.DB.batch([
     sql('DELETE FROM waiting WHERE expires<=?', now),
+    env.DB.prepare("DELETE FROM match_decks WHERE code='' AND uid NOT IN (SELECT uid FROM waiting)"),
     sql(
       `INSERT INTO waiting SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM pairings WHERE ${open})
       ON CONFLICT(uid) DO UPDATE SET expires=excluded.expires,mode=excluded.mode`,
@@ -68,6 +90,11 @@ export async function quick(req: Request, env: Env, path: string) {
       now,
       now + 12000,
       id,
+      id,
+    ),
+    sql(
+      `INSERT INTO match_decks SELECT uid,'',? FROM waiting WHERE uid=? ON CONFLICT(uid,code) DO NOTHING`,
+      snapshot,
       id,
     ),
     sql(
@@ -80,6 +107,12 @@ export async function quick(req: Request, env: Env, path: string) {
       mode,
       id,
       id,
+    ),
+    sql(
+      "UPDATE match_decks SET code=? WHERE code='' AND uid IN (SELECT a FROM pairings WHERE code=? UNION SELECT b FROM pairings WHERE code=?)",
+      code,
+      code,
+      code,
     ),
     sql('INSERT INTO rooms_meta SELECT code,a,created FROM pairings WHERE code=?', code),
     sql(

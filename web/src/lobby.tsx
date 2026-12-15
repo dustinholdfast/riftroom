@@ -128,7 +128,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
 
   return <main className="wrap lobby">
     <div className="line"><h1>Match lobby</h1><a href="#demo">Try demo</a></div>
-    <Quick uid={user.id} join={onEnterRoom}/>
+    <Quick decks={decks} uid={user.id} join={onEnterRoom}/>
     <div className="setup">
       <section className="library">
         <div className="line">

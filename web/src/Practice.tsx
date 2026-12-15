@@ -95,7 +95,7 @@ export default function Practice() {
     }
   }
   return (
-    <main {...events} className="wrap tabletop" style={{ paddingTop: 24 }}>
+    <main {...events} className={game?"wrap tabletop playing":"wrap tabletop"} style={{ paddingTop: 24 }}>
       {panel}
       <div className="row">
         <h2>Practice against Riftbot</h2>
