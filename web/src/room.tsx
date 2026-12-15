@@ -1,3 +1,4 @@
+import {MatchBar,Result,Aim,availability,useTableFeedback,useTableSettings} from './Match';
 import {Cast,Pending} from './Choices';
 import {rules} from '../../src/advanced';
 import {support} from '../../src/support';
@@ -26,7 +27,7 @@ interface GamePlayer { userId: string; name: string; legendCode: string | null; 
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface ChainItem { id: string; code: string; name: string; ownerId: string; fx?: unknown[]; targetIid?: string }
 interface Showdown { bfIdx: number; starterId: string; focusId: string; passed: number }
-export interface GameState { decisions?:{key:string;who:string;prompt:string;options:{id:string;label:string}[];count:number}[]; status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[]; chain: ChainItem[]; showdown: Showdown | null; awaiting: string[] }
+export interface GameState { impacts?:{id:string;iid:string;name:string;delta:number}[]; decisions?:{key:string;who:string;prompt:string;options:{id:string;label:string}[];count:number}[]; status: 'setup' | 'playing' | 'gameover'; phase: string; turn: number; activePlayer: string; firstPlayerId: string; winnerId: string | null; battlefields: Battlefield[]; players: Record<string, GamePlayer>; log: { t: number; text: string }[]; chain: ChainItem[]; showdown: Showdown | null; awaiting: string[] }
 interface CardRow { code: string; name: string; subtitle?: string; fullName?: string; set?: string; type: string; energy: number | null; power: number | null; might: number | null; domains: string[]; kw?: Record<string, unknown>;    fx?: { k: string; n?: number; bf?: boolean; dom?: string | null; scope?: string; minPower?: number; condSpell?: boolean; gear?: boolean; cantMove?: boolean; maxMight?: number; might?: number; nFromMight?: boolean }[]; needUnit?: boolean; unitScope?: string; needBf?: boolean; addCost?: boolean;  act?: { energy: number; exhaust: boolean; fx?: { k: string; n?: number; bf?: boolean }[]; needUnit?: boolean; unitScope?: string }; ability?: string; imageUrl?: string }
 export type Defs = Record<string, CardRow>;
 let cardsCache: CardRow[] | null = null;
@@ -41,6 +42,8 @@ const DOMAIN_COLORS: Record<string, string> = {
 
 export function RoomView({ code, user }: { code: string; user: User }) {
   const [state, setState] = useState<RoomState | null>(null);
+  const settings=useTableSettings();
+  const [wide,setWide]=useState(false);
   const [game, setGame] = useState<GameState | null>(null);
   const [connected, setConnected] = useState(false);
   const [closed,setClosed] = useState(false);
@@ -138,7 +141,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         case 'i':setInspect(v=>!v);break;
         case 'escape':setInspect(false);break;
         case 'd':if(!game && !tools.undo?.requested)send({type:'draw_cards',n:1});break;
-        case '/':e.preventDefault();document.getElementById('table-chat')?.focus();break;
+        case '/':e.preventDefault();setWide(false);requestAnimationFrame(()=>document.getElementById('table-chat')?.focus());break;
       }
     };
     window.addEventListener('keydown',keys);
@@ -161,7 +164,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   if (!connected || !state) return <p className="wrap" role="status">{connected ? 'Loading room…' : failures.current ? 'Reconnecting to the table… Attempt '+failures.current+' of 5' : 'Connecting to room…'} <a href="#lobby">Lobby</a></p>;
 
   return (
-    <div className={'wrap tabletop'+(inspect?' inspecting':'')} style={{ paddingTop: 20 }}
+    <div className={'wrap tabletop'+(game?.status==='playing'?' playing':'')+(wide&&game?' wide':'')+(settings.still?' still':'')+(inspect?' inspecting':'')} style={{ paddingTop: 20 }}
       {...events}>
       {panel}
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
@@ -189,12 +192,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
             </span>
           )}
           {game && (!state.publicRoom || (game.status==='gameover' && state.hostId===user.id)) && <button disabled={game.status==='gameover' && Object.keys(game.players).some(id=>!state.players[id]?.isBot && !tools.ready.includes(id))} onClick={() => send({ type: 'game_start' })}>{game.status==='gameover'?'Rematch':'Restart game'}</button>}
-          {game && (
-            <button className="primary" onClick={() => send({ type: 'game_end_turn' })}
-              disabled={game.status !== 'playing' || game.phase !== 'main' || game.activePlayer !== user.id}>
-              End turn
-            </button>
-          )}
+          {game&&<><button aria-expanded={!wide} onClick={()=>setWide(!wide)}>{wide?'Show chat & log':'Hide chat & log'}</button>{settings.controls}</>}
         </div>
       </div>
       <div className="row">{others.map(p=><span key={p.id} className="badge">{p.name} · {p.online?'Online':'Away'}</span>)}</div>
@@ -204,7 +202,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
       {game ? (
         <div className="room-grid">
           <div>
-            <GameView key={revision} game={game} userId={user.id} send={send} />
+            <GameView still={settings.still} ctx={settings.ctx} key={revision} game={game} userId={user.id} send={send} />
           </div>
           <SidePanel state={state} game={game} chatText={chatText} setChatText={setChatText} send={send} />
         </div>
@@ -241,11 +239,7 @@ function SidePanel({ state, game, chatText, setChatText, send }: { state: RoomSt
 }
 
 // ---------------- Rules-engine game view ----------------
-const PHASE_LABEL: Record<string, string> = {
-  awaken: '1. Awaken', beginning: '2. Beginning (hold scoring)', channel: '3. Channel',
-  draw: '4. Draw', main: '5. Main', ending: '6. Ending',
-};
-const VICTORY_SCORE = 8;
+
 
 function TurnStrip({ game, userId, send }: { game: GameState; userId: string; send: (m: object) => void }) {
   const me = game.players[userId];
@@ -254,24 +248,12 @@ function TurnStrip({ game, userId, send }: { game: GameState; userId: string; se
   const myFocus = sd?.focusId === userId;
   return (
     <>
-      <div className="turnstrip">
-        <div><b>Turn {game.turn}</b> · <span style={{ color: 'var(--accent-2)', fontWeight: 600 }}>{PHASE_LABEL[game.phase] || game.phase}</span></div>
-        <div className="row" style={{ gap: 10 }}>
-          {Object.values(game.players).map((p) => (
-            <span key={p.userId} className="badge"
-              style={game.activePlayer === p.userId ? { borderColor: 'var(--accent-2)', color: 'var(--accent-2)' } : { opacity: 0.6 }}>
-              {p.name}{p.userId === userId ? ' (you)' : ''}{game.activePlayer === p.userId ? ' — acting' : ''}
-            </span>
-          ))}
-          <span className="note">First to {VICTORY_SCORE}</span>
-        </div>
-      </div>
+      <MatchBar game={game} userId={userId} send={send}/>
       {sd && (
         <div className="card" style={{ padding: '8px 14px', marginBottom: 8, borderColor: '#b3554d' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span>⚔ <b>Showdown at {game.battlefields[sd.bfIdx]?.name}</b> — Focus: <b>{game.players[sd.focusId]?.name}</b>.
               {myFocus && game.chain.length === 0 ? ' Play an [Action]/[Reaction] card or pass.' : game.chain.length ? ' A spell waits on the Chain.' : ' Waiting…'}</span>
-            {myFocus && game.chain.length === 0 && <button onClick={() => send({ type: 'game_pass' })}>Pass focus</button>}
           </div>
         </div>
       )}
@@ -286,7 +268,6 @@ function TurnStrip({ game, userId, send }: { game: GameState; userId: string; se
                 </button>
               ))}
             </span>
-            {iHavePriority && <button className="primary" onClick={() => send({ type: 'game_pass' })}>Pass priority</button>}
           </div>
           {iHavePriority && <p className="note" style={{ margin: '6px 0 0' }}>Play a [Reaction] card to answer, or pass. When everyone passes, the newest spell resolves first.</p>}
         </div>
@@ -322,31 +303,6 @@ function ScoreWheel({ game, userId }: { game: GameState; userId: string }) {
       <circle cx={C} cy={C} r={22} fill={mine >= 8 || theirs >= 8 ? '#e6b23c' : 'rgba(6,13,26,.7)'} stroke="#e6b23c" strokeWidth="1.5" />
       <text x={C} y={C + 5} textAnchor="middle" fontSize="16" fontWeight="800" fill={mine >= 8 || theirs >= 8 ? '#1a1205' : '#e6b23c'}>8</text>
     </svg>
-  );
-}
-
-function OpponentPoints({ player }: { player: GamePlayer }) {
-  const score = Math.max(0, Math.min(8, player.score || 0));
-  const title = player.name + ': ' + score + ' of 8 victory points';
-  return (
-    <div className="pointwheel" title={title}>
-      <svg viewBox="0 0 124 124" width="84" height="84" role="img" aria-label={title}>
-        <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(201,168,106,.22)" strokeDasharray="2 3" />
-        {Array.from({ length: 8 }, (_, i) => {
-          const angle = (i - 2) * Math.PI / 4;
-          const x = 62 + 45 * Math.cos(angle), y = 62 + 45 * Math.sin(angle);
-          const earned = score >= i + 1;
-          return <g key={i}>
-            <circle cx={x} cy={y} r="9.5" fill={earned ? '#7fd4c1' : 'rgba(6,13,26,.75)'}
-              stroke={earned ? '#7fd4c1' : 'rgba(201,168,106,.45)'} style={{ transition: 'fill .3s ease, stroke .3s ease' }} />
-            <text x={x} y={y+3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill={earned ? '#08131d' : '#c9a86a'}>{i+1}</text>
-          </g>;
-        })}
-        <circle cx="62" cy="62" r="19" fill={score === 8 ? '#7fd4c1' : 'rgba(6,13,26,.85)'} stroke="#7fd4c1" strokeWidth="1.5" />
-        <text x="62" y="68" textAnchor="middle" fontSize="17" fontWeight="800" fill={score === 8 ? '#08131d' : '#7fd4c1'}>{score}</text>
-      </svg>
-      <span className="pw-cap"><b>{score}</b>/8 pts</span>
-    </div>
   );
 }
 
@@ -409,7 +365,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
                       send({ type: 'game_legend_ability' });
                     }
                   }}>
-                  <img tabIndex={0} data-card={legend.code} className="tile-img" src={legend.imageUrl} alt={p.legendName || 'legend'}
+                  <img data-piece={legend.code} tabIndex={0} data-card={legend.code} className="tile-img" src={legend.imageUrl} alt={p.legendName || 'legend'}
                     title={`${p.legendName || ''} (Legend) · ${p.xp} XP${legend.act ? ' · click: use ability (exhausts Legend)' : ''}${p.legendExhausted ? ' — exhausted' : ''}`}
                     onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor({ name: p.legendName || 'legend' }); }}
                     style={p.legendExhausted ? { filter: 'grayscale(1) brightness(.7)' } : undefined} />
@@ -417,18 +373,18 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
                 </div>
                 <span className="uname">{p.legendName}</span>
               </div>
-            ) : <div className="empty-slot">PICK A LEGEND</div>}
+            ) : <div className="empty-slot">No legend</div>}
           </MatZone>
           <MatZone label="Champion" area="champ">
             {champ
               ? <ChampionTile u={champ} def={defs[champ.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn}
                   draggable={isMyTurn && !champ.exhausted} onDragStart={() => dragProps?.onDragStart?.({ kind: 'play', iid: champ.iid })} />
-              : <div className="empty-slot">PICK A CHAMPION</div>}
+              : <div className="empty-slot">No champion</div>}
           </MatZone>
           <MatZone label="Base" area="base">
             <div className="miniunits" {...(dragProps?.baseDrop || {})}>
               {p.base.map((u) => me
-                ? <BaseTile key={u.iid} u={u} defs={defs} send={send} bfCount={bfNames.length} isMyTurn={isMyTurn}
+                ? <BaseTile select={isTargetable?.(u)?()=>onUnitClick?.(u):undefined} key={u.iid} u={u} defs={defs} send={send} bfCount={bfNames.length} isMyTurn={isMyTurn}
                     draggable={isMyTurn && !u.exhausted} onDragStart={() => dragProps?.onDragStart?.({ kind: 'move', iid: u.iid })} />
                 : <CardTile key={u.iid} u={u} def={defs[u.code]}
                     onClick={onUnitClick && isTargetable?.(u) ? () => onUnitClick(u) : undefined}
@@ -481,12 +437,12 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
           <MatZone label="Champion" area="champ">
             {champ
               ? <div className="tile"><CardTile u={champ} def={defs[champ.code]} /><span className="uname">{champ.name}</span></div>
-              : <div className="empty-slot">PICK A CHAMPION</div>}
+              : <div className="empty-slot">No champion</div>}
           </MatZone>
           <MatZone label="Hero" area="hero">
             {legend?.imageUrl
               ? <img tabIndex={0} data-card={legend.code} className="champ-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
-              : <div className="empty-slot">PICK A LEGEND</div>}
+              : <div className="empty-slot">No legend</div>}
           </MatZone>
         </>
       )}
@@ -494,7 +450,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
   );
 }
 
-function GameView({ game, userId, send }: { game: GameState; userId: string; send: (m: object) => void }) {
+function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx?:AudioContext;game: GameState; userId: string; send: (m: object) => void }) {
   const [defs, setDefs] = useState<Defs>({});
   const [targeting, setTargeting] = useState<{ iid: string; spellCode: string; forLegend?: boolean; stageIdx: number; collected: Record<string, string | number> } | null>(null);
   const [dragging, setDragging] = useState<{ kind: 'move' | 'play'; iid: string } | null>(null);
@@ -506,23 +462,17 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
     });
   }, []);
 
-  if (game.status === 'gameover') {
-    const winner = Object.values(game.players).find((p) => p.userId === game.winnerId);
-    return (
-      <div className="card" style={{ textAlign: 'center', padding: 40 }}>
-        <h2>★ {winner?.name ?? 'Someone'} wins with {winner?.score} points!</h2>
-        <p className="note">Confirm your deck above before the rematch.</p>
-        <div className="chatlog" style={{ textAlign: 'left', marginTop: 12 }}>
-          {game.log.map((l, i) => <div key={i}>{l.text}</div>)}
-        </div>
-      </div>
-    );
-  }
+  const {root,notice}=useTableFeedback(game,userId,still,ctx);
+  useEffect(()=>{
+    const cancel=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){setTargeting(null);setDragging(null)}};
+    window.addEventListener('keydown',cancel);return()=>window.removeEventListener('keydown',cancel);
+  },[]);
+  if(game.status==='gameover')return <Result game={game} userId={userId}/>;
   if (game.status === 'setup') return <SetupView game={game} userId={userId} send={send} defs={defs} />;
 
   const me = game.players[userId];
   const opp = Object.values(game.players).filter((p) => p.userId !== userId);
-  const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main';
+  const isMyTurn = game.status === 'playing' && game.activePlayer === userId && game.phase === 'main'&&!game.chain.length&&!game.showdown&&!game.decisions?.length;
   const bfNames = game.battlefields.map((b) => b.name);
   const iHavePriority = game.awaiting[0]===userId;
   const myFocus = game.showdown?.focusId === userId;
@@ -547,7 +497,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
     }
   }
   const stage = targeting ? stages[Math.min(targeting.stageIdx, stages.length - 1)] : null;
-  const targetingDone = targeting && stage === undefined || (targeting && targeting.stageIdx >= stages.length);
+
   const atBf = (u: GameUnit) => game.battlefields.some((b) => b.units.some((x) => x.iid === u.iid));
   const unitOk = (u: GameUnit) => {
     if (!targeting || !stage) return false;
@@ -612,7 +562,9 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
   const needsBf = stage?.k === 'bf';
 
   return (
-    <div>
+    <div className="arena" ref={root}>
+      {notice&&<div className="match-notice" role="status">{notice}</div>}
+      {(dragging||stage)&&<Aim source={dragging?.iid||(targeting?.forLegend?targeting.spellCode:targeting?.iid)||''}/>}
       <TurnStrip game={game} userId={userId} send={send} />
       {game.decisions?.length?<Pending key={game.decisions[0].key} game={game} userId={userId} send={send}/>:targeting&&spellDef&&rules[spellDef.code]?<Cast key={targeting.iid} game={game} send={send} defs={defs} code={spellDef.code} iid={targeting.iid} userId={userId} close={()=>setTargeting(null)}/>:null}
       {targeting && stages.length > 0 && (
@@ -623,7 +575,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
           </div>
         </div>
       )}
-      <div className="playmat" onDragEnd={()=>setDragging(null)}>
+      <div className="playmat" data-showdown={game.showdown?.bfIdx} onDragEnd={()=>setDragging(null)}>
         {opp.map((p) => (
           <div key={p.userId}>
             <div className="oppbar">
@@ -631,7 +583,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
                 {Array.from({ length: Math.min(p.hand.length, 10) }, (_, i) => <div key={i} className="handback" />)}
                 <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 8, alignSelf: 'center' }}>{p.name}'s hand ×{p.hand.length}</span>
               </div>
-              <OpponentPoints player={p} />
+
             </div>
             <PlayerHalf p={p} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me={false}
               bfNames={bfNames} onUnitClick={onUnitClick} isTargetable={isTargetable} onStartTarget={onStartTarget} />
@@ -639,14 +591,14 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
         ))}
         <div className="bfstrip">
           {game.battlefields[0] && (
-            <Battlefield idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield choose={needsBf?onBfClick:undefined} idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[0].controllerId ? game.players[game.battlefields[0].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(0) : undefined} dragging={!!dragging} />
           )}
           <div className="wheelbox"><ScoreWheel game={game} userId={userId} /></div>
           {game.battlefields[1] && (
-            <Battlefield idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield choose={needsBf?onBfClick:undefined} idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[1].controllerId ? game.players[game.battlefields[1].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(1) : undefined} dragging={!!dragging} />
@@ -660,7 +612,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
           <div className="zonehead">My hand ({me.hand.length}) — drag a unit to the board, or click for options</div>
           <div className="handrow" onDragEnd={()=>setDragging(null)}>
             {me.hand.map((u) => (
-              <HandTile key={u.iid} u={u} def={defs[u.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn} canPlay={canOpenHand} spellWindowOk={spellWindowOk(defs[u.code])}
+              <HandTile hint={availability(game,me,u,defs)} key={u.iid} u={u} def={defs[u.code]} send={send} bfNames={bfNames} isMyTurn={isMyTurn} canPlay={canOpenHand} spellWindowOk={spellWindowOk(defs[u.code])}
                 onStartTarget={(iid, def) => setTargeting({ iid, spellCode: def.code, stageIdx: 0, collected: {} })}
                 onHandCardClick={onHandCardClick}
                 discardPick={!!targeting && stage?.k === 'discard'}
@@ -670,12 +622,7 @@ function GameView({ game, userId, send }: { game: GameState; userId: string; sen
           </div>
         </div>
       )}
-      <p className="rulesnote">
-        Rules implemented: 6-phase turns, hold/conquer scoring (first to {VICTORY_SCORE}), rune Energy/Power auto-pay,
-        unit movement, interactive showdowns with Focus, combat with Assault/Tank/Shield, the LIFO Chain with [Reaction]
-        cards and counters, legend activated abilities, Hunt XP, spell effects and gear placement.
-        Play against Riftbot or a friend.
-      </p>
+
     </div>
   );
 }
@@ -748,7 +695,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
       </div>
       <div className="card">
         <h3>Opening hand — mulligan up to two (rule 118)</h3>
-        <div className="handrow">
+        <div className={me.mulliganTaken?"handrow redrawn":"handrow"}>
           {me.hand.map((u) => (
             <div key={u.iid} className="tile" style={{ cursor: 'pointer' }}
               onClick={() => setPicked((p) => p.includes(u.iid) ? p.filter((x) => x !== u.iid) : p.length < 2 ? [...p, u.iid] : p)}>
@@ -782,8 +729,8 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
   );
 }
 
-function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
-  idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
+function Battlefield({ choose,idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
+  choose?:(idx:number)=>void;idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
   onDragStart?: (d: { kind: 'move' | 'play'; iid: string }) => void;
   drop?: Record<string, unknown>; dragging?: boolean;
@@ -791,7 +738,7 @@ function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, on
   const mine = bf.controllerId === userId;
   const theirs = !!bf.controllerId && !mine;
   return (
-    <div className={`bf ${mine ? 'mine' : ''} ${theirs ? 'theirs' : ''}`}
+    <div data-field={idx} className={`bf ${mine ? 'mine' : ''} ${theirs ? 'theirs' : ''}`}
       {...(drop || {})}
       style={drop && dragging ? { outline: '2px dashed var(--accent-2)' } : undefined}>
       <div className="bf-banner" style={bf.imageUrl ? { backgroundImage: `url(${bf.imageUrl})` } : {}}>
@@ -799,12 +746,13 @@ function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, on
           <div>
             <button className="bf-name lens-link" data-card={bf.code} data-inspect>{bf.name}</button>
             <div className="bf-ctrl">
-              {controllerName ? <>controlled by <span className="who">{controllerName}</span>{mine ? ' (you)' : ''}</> : <span className="free">uncontrolled — first unit here takes it</span>}
+              {controllerName ? <><span className="who">{mine?'Your control':controllerName+' controls'}</span></> : <span className="free">uncontrolled — first unit here takes it</span>}
             </div>
           </div>
           <span className="badge">Battlefield {idx + 1}</span>
         </div>
       </div>
+      {choose&&<button className="choose-field" data-aim onClick={()=>choose(idx)}>Target {bf.name}</button>}
       <div className="bf-units">
         {bf.units.map((u) => (
           <div key={u.iid} className="tile">
@@ -815,7 +763,7 @@ function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, on
                 highlight={!!isTargetable?.(u)} />
             </div>
             <span className="uname">{u.name}</span>
-            {u.ownerId === userId && isMyTurn && !u.exhausted && (
+            {u.ownerId === userId && isMyTurn && !u.exhausted && defs[u.code]?.type!=='Gear' && (
               <div className="tilebtns">
                 <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>
               </div>
@@ -831,7 +779,7 @@ function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, on
 function CardTile({ u, def, onClick, highlight, grayed }: { u: GameUnit; def?: CardRow; onClick?: () => void; highlight?: boolean; grayed?: boolean }) {
   const cls = `tile-img ${u.exhausted ? 'ex' : ''}`.trim();
   return (
-    <div className="tile-imgwrap" style={onClick ? { cursor: 'pointer' } : undefined} onClick={onClick}>
+    <div data-piece={u.iid} data-aim={highlight||undefined} className="tile-imgwrap" style={onClick ? { cursor: 'pointer' } : undefined} onClick={onClick} >
       <img tabIndex={0} data-card={u.code} className={cls}
         style={highlight ? { outline: '2px solid var(--accent-2)' } : grayed ? { opacity: 0.4 } : undefined}
         src={u.imageUrl || placeholderFor(u)}
@@ -852,7 +800,7 @@ function ChampionTile({ u, def, send, bfNames, isMyTurn, draggable, onDragStart 
   const [open, setOpen] = useState(false);
   return (
     <div className="handtile">
-      <div className="tile-imgwrap" style={{ cursor: isMyTurn ? 'pointer' : 'default' }}
+      <div data-piece={u.iid} className="tile-imgwrap" style={{ cursor: isMyTurn ? 'pointer' : 'default' }}
         draggable={!!draggable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}
         onClick={() => setOpen(!open)}>
         <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
@@ -874,15 +822,15 @@ function ChampionTile({ u, def, send, bfNames, isMyTurn, draggable, onDragStart 
   );
 }
 
-function BaseTile({ u, defs, send, bfCount, isMyTurn, draggable, onDragStart }: {
-  u: GameUnit; defs: Defs; send: (m: object) => void; bfCount: number; isMyTurn: boolean; draggable?: boolean; onDragStart?: () => void;
+function BaseTile({ select,u, defs, send, bfCount, isMyTurn, draggable, onDragStart }: {
+  select?:()=>void;u: GameUnit; defs: Defs; send: (m: object) => void; bfCount: number; isMyTurn: boolean; draggable?: boolean; onDragStart?: () => void;
 }) {
   return (
     <div className="tile" draggable={!!draggable}
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
-      <CardTile u={u} def={defs[u.code]} />
+      <CardTile u={u} def={defs[u.code]} onClick={select} highlight={!!select} />
       <span className="uname">{u.name}</span>
-      {isMyTurn && !u.exhausted && bfCount > 0 && (
+      {!select && isMyTurn && !u.exhausted && defs[u.code]?.type!=='Gear' && bfCount > 0 && (
         <div className="tilebtns">
           {Array.from({ length: bfCount }, (_, i) => (
             <button key={i} onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: i })}>→ BF{i + 1}</button>
@@ -893,8 +841,8 @@ function BaseTile({ u, defs, send, bfCount, isMyTurn, draggable, onDragStart }: 
   );
 }
 
-function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, discardPick, onStartTarget, onHandCardClick, onDragStart }: {
-  u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean; canPlay?: boolean;
+function HandTile({ hint,u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, discardPick, onStartTarget, onHandCardClick, onDragStart }: {
+  hint:string;u: GameUnit; def?: CardRow; send: (m: object) => void; bfNames: string[]; isMyTurn: boolean; canPlay?: boolean;
   spellWindowOk?: boolean; discardPick?: boolean; onStartTarget?: (iid: string, def: CardRow, forLegend?: boolean) => void; onHandCardClick?: (u: GameUnit) => void; onDragStart?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -904,10 +852,10 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
   const castable = def?.type === 'Spell' && !!def.fx?.length && spellWindowOk !== false;
   const openNow = open && canPlay;
   return (
-    <div className={`handtile ${discardPick ? 'targetable' : ''}`}
+    <div title={hint==='Ready'?'Timing and resource check passed. Targets and extra costs are checked when casting.':undefined} data-hint={hint} className={`handtile ${discardPick ? 'targetable' : ''}`}
       draggable={!!(isMyTurn && isUnit)}
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
-      <div className="tile-imgwrap" style={{ cursor: canPlay ? 'pointer' : 'default' }}
+      <div data-piece={u.iid} className="tile-imgwrap" style={{ cursor: canPlay ? 'pointer' : 'default' }}
         onClick={() => { if (discardPick) { onHandCardClick?.(u); } else setOpen(!open); }}>
         <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
           title={def ? `${def.fullName || def.name}${def.type !== 'Unit' ? ` (${def.type})` : ''} · cost ${cost}${def.ability ? ' — ' + def.ability.slice(0, 160) : ''}` : u.name} alt={u.name}
@@ -917,6 +865,7 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
       </div>
       <span className="uname">{u.name}</span>
       <span className="typechip">{def?.type || ''}{cost ? ` · ${cost}` : ''}</span>
+      {hint&&hint!=='Wait'&&<small className="play-hint">{hint}</small>}
       {openNow && (
         <div className="menu">
           {def&&<span className="note">{support(def)}</span>}

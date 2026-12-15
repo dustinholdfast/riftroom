@@ -349,3 +349,19 @@ console.log('PASS cast and resolution smoke checks across', spells.length, 'spel
   assert.equal(s.showdown, null);
 }
 console.log('PASS hold scoring, private deck order, death triggers, priority and movement showdown');
+
+{
+  const t = fixture('ogs-002-024');
+  const { s, field } = t;
+  const enemy = { ...make(basic, 'b'), mightSetT: 6, preventT: 1 };
+  field.units = [enemy];
+  cast(t, [], 0);
+  assert.equal(enemy.damage, 2);
+  assert.equal(s.impacts.at(-1).delta, -2);
+  assert.equal(s.impacts.at(-1).iid, enemy.iid);
+  assert.equal(g.endTurn(s, 'a'), null);
+  assert.equal(s.impacts.at(-1).delta, 2);
+  assert.equal(enemy.damage, 0);
+  assert.notEqual(s.impacts[0].id, s.impacts[1].id);
+}
+console.log('PASS damage and healing feedback after prevention and turn cleanup');

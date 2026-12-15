@@ -167,6 +167,7 @@ export interface Battlefield {
   units: GameUnit[];
 }
 export interface GameState {
+  impacts?: { id: string; iid: string; name: string; delta: number }[];
   status: 'setup' | 'playing' | 'gameover';
   phase: Phase;
   turn: number;
@@ -231,6 +232,13 @@ export function effectiveMight(u: GameUnit, defending: boolean): number {
   m += u.buffT || 0;
   return Math.max(0, m);
 }
+// Only public board events. Keep combat hits visible even if cleanup runs before the next snapshot.
+function impact(s: GameState, u: GameUnit, delta: number) {
+  if (!delta) return;
+  const events = (s.impacts ??= []);
+  events.push({ id: crypto.randomUUID(), iid: u.iid, name: u.name, delta });
+  if (events.length > 24) events.shift();
+}
 /** Central damage entry point: Prevention pools absorb damage before it sticks. */
 function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void {
   if (!combat && s.fog) return;
@@ -242,6 +250,7 @@ function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void
     dmg -= used;
     if (used > 0) log(s, `${u.name} prevents ${used} damage.`);
   }
+  if (dmg > 0) impact(s, u, -dmg);
   if (dmg > 0) u.damage += s.fragile || u.fragile ? Math.max(dmg, effectiveMight(u, true) + 100) : dmg;
 }
 function assaultBonus(u: GameUnit): number {
@@ -537,6 +546,7 @@ export function endTurn(s: GameState, userId: string): string | null {
       if (loc) killUnit(s, loc);
     }
   const clearTemp = (u: GameUnit) => {
+    if (u.damage > 0) impact(s, u, u.damage);
     u.damage = 0;
     u.buffT = 0;
     u.shieldT = 0;
@@ -659,6 +669,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
       }
   }
   if (loc.u.rescue) {
+    impact(s, loc.u, loc.u.damage);
     Object.assign(loc.u, { rescue: false, damage: 0, exhausted: true });
     owner.base.push(loc.u);
     if (loc.fromBf !== null) updateControl(s, loc.fromBf);
@@ -1762,6 +1773,7 @@ function resolveSpell(
       }
       case 'heal': {
         if (!target) break;
+        impact(s, target, target.damage);
         target.damage = 0;
         log(s, `${def.name} heals ${target.name} fully.`);
         break;
