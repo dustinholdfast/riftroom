@@ -1,10 +1,11 @@
+import {useInspection} from './Inspection';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User, Deck, DeckCard } from './api';
 import { api, roomWsUrl } from './api';
 import {remember,rivals} from './Directory';
 import {applyEffects} from '../../src/spells';
 import {eligible} from '../../src/validation';
-import {TableTools, type ToolState, History, CardViewer} from './TableTools';
+import {TableTools, type ToolState, History} from './TableTools';
 
 // ---- Room/tabletop state (freeform mode) ----
 interface CardInstance { iid: string; code: string; name: string; imageUrl?: string; faceDown?: boolean }
@@ -43,7 +44,9 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   const [retry,setRetry]=useState(0);
   const [tools,setTools]=useState<ToolState>({ready:[]});
   const [inspect,setInspect]=useState(false);
-  const [image,setImage]=useState<{src:string;name:string}>();
+  const [catalog,setCatalog]=useState<CardRow[]>([]);
+  useEffect(()=>{loadCards().then(setCatalog).catch(()=>setCatalog([]))},[]);
+  const {active:image,events,panel}=useInspection(catalog,inspect,()=>setInspect(false));
   const [revision,refresh]=useState(0);
   const failures=useRef(0);
   const [invite,setInvite] = useState('');
@@ -156,17 +159,8 @@ export function RoomView({ code, user }: { code: string; user: User }) {
 
   return (
     <div className={'wrap tabletop'+(inspect?' inspecting':'')} style={{ paddingTop: 20 }}
-      onClickCapture={e=>{
-        if(!inspect || !(e.target instanceof HTMLImageElement) || e.target.closest('dialog'))return;
-        e.preventDefault();e.stopPropagation();
-        if(e.target.classList.contains('facedown'))return;
-        setImage({src:e.target.src,name:e.target.alt});setInspect(false);
-      }}
-      onContextMenu={e=>{
-        if(!(e.target instanceof HTMLImageElement)||e.target.closest('dialog')||e.target.classList.contains('facedown'))return;
-        e.preventDefault();setImage({src:e.target.src,name:e.target.alt});
-      }}>
-      {image && <CardViewer image={image} close={()=>setImage(undefined)}/>}
+      {...events}>
+      {panel}
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
         <div className="row">
           <h2 style={{ margin: 0 }}>Room</h2>
@@ -284,9 +278,9 @@ function TurnStrip({ game, userId, send }: { game: GameState; userId: string; se
             <span>
               ⛓ On the Chain:{' '}
               {game.chain.map((c) => (
-                <span key={c.id} className="badge" style={{ marginRight: 6 }}>
+                <button key={c.id} data-card={c.code} data-inspect className="badge lens-link" style={{ marginRight: 6 }}>
                   {c.name} ({game.players[c.ownerId]?.name}){c.targetIid ? ' → targeted' : ''}
-                </span>
+                </button>
               ))}
             </span>
             {iHavePriority && <button className="primary" onClick={() => send({ type: 'game_pass' })}>Pass priority</button>}
@@ -378,6 +372,13 @@ function DeckStack({ count, emblem }: { count: number; emblem?: boolean }) {
   );
 }
 
+function Trash({p,defs}:{p:GamePlayer;defs:Defs}){
+  return <div className="trashstack">{p.trash.length ? <details className="lens-trash">
+              <summary>View ({p.trash.length})</summary>
+              {p.trash.slice().reverse().map(u=><button key={u.iid} className="lens-link" data-card={u.code} data-inspect>{defs[u.code]?.fullName||u.name}</button>)}
+            </details> : <DeckStack count={0}/>}</div>;
+}
+
 function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
   p: GamePlayer; defs: Defs; userId: string; send: (m: object) => void; isMyTurn: boolean; me: boolean;
   bfNames: string[]; dragProps?: { onDragStart: (d: { kind: 'move' | 'play'; iid: string }) => void; baseDrop?: Record<string, unknown> };
@@ -403,7 +404,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
                       send({ type: 'game_legend_ability' });
                     }
                   }}>
-                  <img className="tile-img" src={legend.imageUrl} alt={p.legendName || 'legend'}
+                  <img tabIndex={0} data-card={legend.code} className="tile-img" src={legend.imageUrl} alt={p.legendName || 'legend'}
                     title={`${p.legendName || ''} (Legend) · ${p.xp} XP${legend.act ? ' · click: use ability (exhausts Legend)' : ''}${p.legendExhausted ? ' — exhausted' : ''}`}
                     onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor({ name: p.legendName || 'legend' }); }}
                     style={p.legendExhausted ? { filter: 'grayscale(1) brightness(.7)' } : undefined} />
@@ -443,13 +444,13 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
             </div>
           </MatZone>
           <MatZone label="Trash" area="trash">
-            <div className="trashstack"><DeckStack count={p.trash.length} /></div>
+            <Trash p={p} defs={defs}/>
           </MatZone>
         </>
       ) : (
         <>
           <MatZone label="Trash" area="trash">
-            <div className="trashstack"><DeckStack count={p.trash.length} /></div>
+            <Trash p={p} defs={defs}/>
           </MatZone>
           <MatZone label="Runes" area="runes">
             <div className="runerow">
@@ -479,7 +480,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
           </MatZone>
           <MatZone label="Hero" area="hero">
             {legend?.imageUrl
-              ? <img className="champ-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
+              ? <img tabIndex={0} data-card={legend.code} className="champ-img" src={legend.imageUrl} title={`${p.legendName || ''} (Legend)`} alt={p.legendName || 'legend'} />
               : <div className="empty-slot">PICK A LEGEND</div>}
           </MatZone>
         </>
@@ -695,7 +696,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
               {matches.map((l) => (
                 <div key={l.code} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_legend', code: l.code })}>
                   <div className="tile-imgwrap">
-                    <img className="tile-img" src={l.imageUrl || placeholderFor(l)} alt={l.name}
+                    <img tabIndex={0} data-card={l.code} className="tile-img" src={l.imageUrl || placeholderFor(l)} alt={l.name}
                       onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(l); }} />
                   </div>
                   <span className="uname">{l.name}</span>
@@ -707,7 +708,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
         {me.legendCode && (
           <div className="row">
             {defs[me.legendCode]?.imageUrl
-              ? <img src={defs[me.legendCode].imageUrl} alt={me.legendName || ''} style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }} />
+              ? <img tabIndex={0} data-card={me.legendCode} src={defs[me.legendCode].imageUrl} alt={me.legendName || ''} style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }} />
               : null}
             <div><b>Legend:</b> {me.legendName} <span className="badge">locked in</span></div>
           </div>
@@ -720,7 +721,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
               {[...new Map((champions.length?champions:units).map(u=>[u.code,u])).values()].map((u) => (
                 <div key={u.iid} className="tile" style={{ cursor: 'pointer' }} onClick={() => send({ type: 'game_champion', code: u.code })}>
                   <div className="tile-imgwrap">
-                    <img className="tile-img" src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
+                    <img tabIndex={0} data-card={u.code} className="tile-img" src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
                       onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
                   </div>
                   <span className="uname">{defs[u.code]?.fullName||u.name}</span>
@@ -744,7 +745,7 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
             <div key={u.iid} className="tile" style={{ cursor: 'pointer' }}
               onClick={() => setPicked((p) => p.includes(u.iid) ? p.filter((x) => x !== u.iid) : p.length < 2 ? [...p, u.iid] : p)}>
               <div className="tile-imgwrap">
-                <img className="tile-img" style={picked.includes(u.iid) ? { outline: '2px solid var(--danger)' } : {}}
+                <img tabIndex={0} data-card={u.code} className="tile-img" style={picked.includes(u.iid) ? { outline: '2px solid var(--danger)' } : {}}
                   src={u.imageUrl || placeholderFor(u)} title={u.name} alt={u.name}
                   onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
               </div>
@@ -788,7 +789,7 @@ function Battlefield({ idx, bf, userId, send, isMyTurn, defs, controllerName, on
       <div className="bf-banner" style={bf.imageUrl ? { backgroundImage: `url(${bf.imageUrl})` } : {}}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
-            <div className="bf-name">{bf.name}</div>
+            <button className="bf-name lens-link" data-card={bf.code} data-inspect>{bf.name}</button>
             <div className="bf-ctrl">
               {controllerName ? <>controlled by <span className="who">{controllerName}</span>{mine ? ' (you)' : ''}</> : <span className="free">uncontrolled — first unit here takes it</span>}
             </div>
@@ -823,7 +824,7 @@ function CardTile({ u, def, onClick, highlight, grayed }: { u: GameUnit; def?: C
   const cls = `tile-img ${u.exhausted ? 'ex' : ''}`.trim();
   return (
     <div className="tile-imgwrap" style={onClick ? { cursor: 'pointer' } : undefined} onClick={onClick}>
-      <img className={cls}
+      <img tabIndex={0} data-card={u.code} className={cls}
         style={highlight ? { outline: '2px solid var(--accent-2)' } : grayed ? { opacity: 0.4 } : undefined}
         src={u.imageUrl || placeholderFor(u)}
         title={`${u.name}${u.exhausted ? ' — exhausted' : ''}${u.stunned ? ' — stunned' : ''}${def ? ` · ${def.energy ?? '?'}⚡ / ${def.might ?? '?'} might${def.kw && Object.keys(def.kw).length ? ' · ' + Object.keys(def.kw).join(', ') : ''}${def.ability ? ' — ' + def.ability.slice(0, 140) : ''}` : ''}`}
@@ -846,7 +847,7 @@ function ChampionTile({ u, def, send, bfNames, isMyTurn, draggable, onDragStart 
       <div className="tile-imgwrap" style={{ cursor: isMyTurn ? 'pointer' : 'default' }}
         draggable={!!draggable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}
         onClick={() => setOpen(!open)}>
-        <img className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
+        <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
           title={def ? `${def.fullName || def.name} (your chosen champion — play it from here later)` : u.name} alt={u.name}
           onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
         {def && def.energy != null && <span className="stat energy">{def.energy}</span>}
@@ -900,7 +901,7 @@ function HandTile({ u, def, send, bfNames, isMyTurn, canPlay, spellWindowOk, dis
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', u.iid); onDragStart?.(); }}>
       <div className="tile-imgwrap" style={{ cursor: canPlay ? 'pointer' : 'default' }}
         onClick={() => { if (discardPick) { onHandCardClick?.(u); } else setOpen(!open); }}>
-        <img className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
+        <img tabIndex={0} data-card={u.code} className={`tile-img ${u.exhausted ? 'ex' : ''}`} src={u.imageUrl || placeholderFor(u)}
           title={def ? `${def.fullName || def.name}${def.type !== 'Unit' ? ` (${def.type})` : ''} · cost ${cost}${def.ability ? ' — ' + def.ability.slice(0, 160) : ''}` : u.name} alt={u.name}
           onError={(e) => { (e.target as HTMLImageElement).src = placeholderFor(u); }} />
         {def && def.energy != null && <span className="stat energy">{def.energy}</span>}
@@ -979,13 +980,13 @@ function ZoneBox({ zone, cards, isMe, send }: { zone: ZoneName; cards: CardInsta
       <div className="cards">
         {visible.map((c) => (
           <img
-            key={c.iid}
+            key={c.iid} tabIndex={c.faceDown?undefined:0} data-card={c.faceDown?undefined:c.code}
             draggable={!!isMe}
             onDragStart={e=>e.dataTransfer.setData('application/x-riftroom',zone+':'+c.iid)}
             className={`cardimg ${zone !== 'battlefield' ? 'small' : ''} ${c.faceDown ? 'facedown' : ''}`}
             src={c.faceDown ? placeholderFor({name:'Hidden'}) : (c.imageUrl || placeholderFor(c))}
-            title={`${c.name}${c.faceDown ? ' (face down)' : ''}`}
-            alt={c.name}
+            title={c.faceDown?'Face down':c.name}
+            alt={c.faceDown?'Face down':c.name}
             onClick={() => {
               if(!isMe)return;
               clearTimeout(flipTimer.current);

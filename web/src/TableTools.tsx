@@ -9,16 +9,6 @@ export interface ToolState {
 }
 type Send=(msg:object)=>void;
 
-export function CardViewer({image,close}:{image:{src:string;name:string};close:()=>void}){
-  const ref=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{ref.current?.showModal()},[]);
-  return <dialog ref={ref} className="viewer" aria-label="Card inspection" onClose={close}
-    onClick={e=>{if(e.target===e.currentTarget)close()}}>
-    <div className="row"><b>{image.name}</b><button onClick={close}>Close</button></div>
-    <img src={image.src} alt={image.name}/>
-  </dialog>
-}
-
 export function History({entries}:{entries:{text:string;t:number;from?:string}[]}){
   const [filter,set]=useState('All');
   const ref=useRef<HTMLDivElement>(null);
@@ -43,7 +33,7 @@ export function TableTools({tools,uid,players,send,inspect,toggle}:{
       <button aria-pressed={inspect} onClick={toggle}>{inspect?'Select a face-up card':'Inspect card'}</button>
       {u && !u.requested && u.actor===uid && <button onClick={()=>choose('request')}>Request undo · {u.action}</button>}
       <details><summary>Controls</summary>
-        <p>Right-click a face-up card to enlarge it, or press I and select a card. Esc closes inspection. Press / for chat or D to draw in freeform mode.</p>
+        <p>Hover to preview. Right-click, long-press or press I and select a face-up card to enlarge it. Keyboard users can Tab to a card and press Enter. Choose Read text for abilities. Esc closes inspection. Press / for chat or D to draw in freeform mode.</p>
         <p>Drag a card to another zone in freeform mode. Two connected players can agree to undo the latest action. Revealed information cannot be forgotten.</p>
       </details>
     </div>

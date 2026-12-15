@@ -1,3 +1,4 @@
+import {useInspection} from './Inspection';
 import React, { useEffect, useState } from 'react';
 import { api, type Deck, type DeckCard } from './api';
 import './builder.css';
@@ -42,7 +43,7 @@ export function Builder({
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState('');
   const [retry, reload] = useState(0);
-  const [preview, inspect] = useState<CatalogCard>();
+  const lens=useInspection(catalog,false,undefined,code=>change(code,1));
   useEffect(() => {
     let live = true;
     load()
@@ -105,7 +106,8 @@ export function Builder({
   const dirty = cards !== initial.cards || name !== initial.name;
   const invalid = busy || !name.trim() || !total || cards.length > 200 || cards.some((c) => c.count > 99);
   return (
-    <main className="builder">
+    <main className="builder" {...lens.events}>
+      {lens.panel}
       <div className="row">
         <button
           disabled={busy}
@@ -200,10 +202,10 @@ export function Builder({
                     onDragStart={(e) => e.dataTransfer.setData('text/plain', c.code)}
                     onClick={() => change(c.code, 1)}
                   >
-                    <img loading="lazy" src={c.imageUrl} alt={c.fullName} draggable={false} />
+                    <img data-card={c.code} loading="lazy" src={c.imageUrl} alt={c.fullName} draggable={false} />
                     <b>{count ? count + ' ×' : '+'}</b>
                   </button>
-                  <button className="inspect" onClick={() => inspect(c)} title="Inspect card">
+                  <button className="inspect" data-card={c.code} data-inspect title="Inspect card">
                     {c.fullName}
                     <small>
                       {c.type} · {c.code}
@@ -277,7 +279,7 @@ export function Builder({
               {(i<4 || g.count>0) && <h3>{g.title} · {g.count}{[' / 40+',' / 12',' / 1',' / 3',''][i]}</h3>}
             {g.items.map((c) => (
               <div key={c.code}>
-                <button className="inspect" onClick={() => inspect(byCode.get(c.code))}>
+                <button className="inspect" data-card={c.code} data-inspect>
                   {label(c)}
                   <small>{c.code}</small>
                 </button>
@@ -320,31 +322,6 @@ export function Builder({
           </div>
         </aside>
       </div>
-      {preview && (
-        <dialog
-          ref={(d) => {
-            if (d && !d.open) d.showModal();
-          }}
-          onClose={() => inspect(undefined)}
-        >
-          <button onClick={() => inspect(undefined)}>Close</button>
-          <h2>{preview.fullName}</h2>
-          <img src={preview.imageUrl} alt={preview.fullName} />
-          <p>
-            {preview.domains.join(' · ')} · {preview.type}
-          </p>
-          <p>{preview.ability}</p>
-          <button
-            className="primary"
-            onClick={() => {
-              change(preview.code, 1);
-              inspect(undefined);
-            }}
-          >
-            Add to deck
-          </button>
-        </dialog>
-      )}
     </main>
   );
 }
