@@ -1,4 +1,6 @@
-import {combat,might,isFighter} from '../combat';
+import { planPayment, energyCost, powerGear } from '../resources';
+import { canCross } from '../combat';
+import { combat, might, isFighter } from '../combat';
 import { rules, choices, validateChoices } from '../advanced';
 // Riftbound rules engine (Core Rules rev 2026-10-09) for Riftroom.
 // Implemented: 6-phase turn structure (Awaken, Beginning+hold scoring, Channel,
@@ -155,6 +157,7 @@ export interface GamePlayer {
   mines?: { field: number; n: number }[];
   banished?: GameUnit[];
   nextBuff?: boolean;
+  friendlyDied?: boolean;
   readyEntry?: boolean;
   buffBonus?: number;
   played?: number;
@@ -225,7 +228,7 @@ const playerUnitsAt = (s: GameState, bfIdx: number, userId: string): GameUnit[] 
 
 /** Effective Might: base + Shield keyword/temp while defending at a battlefield + temp buffs. */
 export function effectiveMight(u: GameUnit, defending: boolean): number {
-  return might(u,defending,cardDef);
+  return might(u, defending, cardDef);
 }
 // Only public board events. Keep combat hits visible even if cleanup runs before the next snapshot.
 function impact(s: GameState, u: GameUnit, delta: number) {
@@ -237,6 +240,7 @@ function impact(s: GameState, u: GameUnit, delta: number) {
 /** Central damage entry point: Prevention pools absorb damage before it sticks. */
 function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void {
   if (!combat && s.fog) return;
+  if (!combat && n > 0 && s.battlefields.some((b) => b.code === 'ogn-296-298' && b.units.includes(u))) n++;
   let dmg = n * (u.doubleDamage || 1);
   const prev = u.preventT || 0;
   if (prev > 0 && dmg > 0) {
@@ -418,6 +422,7 @@ export function beginTurn(s: GameState): void {
   s.fog = false;
   s.fragile = false;
   for (const player of Object.values(s.players)) {
+    player.friendlyDied = false;
     player.played = 0;
     player.readyEntry = false;
     player.nextBuff = false;
@@ -431,6 +436,7 @@ export function beginTurn(s: GameState): void {
   // Beginning: score holds (+ Hunt XP), once per battlefield.
   let held = 0;
   s.battlefields.forEach((bf, i) => {
+    if (s.winnerId) return;
     if (bf.controllerId === s.activePlayer) {
       bf.controllerId = playerUnitsAt(s, i, s.activePlayer).length > 0 ? s.activePlayer : null; // control requires a unit there
     }
@@ -442,6 +448,13 @@ export function beginTurn(s: GameState): void {
         log(s, me.name + ' scores an extra point at ' + bf.name + '.');
       }
       const holding = playerUnitsAt(s, i, me.userId);
+      if (bf.code === 'ogn-293-298' && holding.length >= 7) {
+        finish(s, me, me.name + ' wins by holding ' + bf.name + ' with seven units.');
+        return;
+      }
+      if (bf.code === 'ogn-275-298') recruits(s, me, 1);
+      if (bf.code === 'ogn-283-298')
+        chooseUnit(s, me, 'giveBuff', 'Buff a unit here', (x) => bf.units.includes(x));
       for (const u of holding) {
         if (['ogn-066-298', 'ogn-066a-298'].includes(u.code)) me.score++;
         if (['ven-042-166', 'ven-042a-166', 'ven-170-166'].includes(u.code) && holding.length === 2)
@@ -479,6 +492,7 @@ export function beginTurn(s: GameState): void {
         });
     }
   });
+  if (s.winnerId) return;
   if (held) {
     me.score += held;
     log(
@@ -580,29 +594,25 @@ export function endTurn(s: GameState, userId: string): string | null {
   return null;
 }
 
-/** Pay a card's cost with the player's runes: exhaust ready runes for Energy,
- *  then recycle runes of the card's domains for each Power symbol. */
-function autoPay(s: GameState, p: GamePlayer, def: CardDef): string | null {
-  const energyNeeded = def.energy ?? 0;
-  const powerNeeded = def.power ?? 0;
-  const specific = def.domains.filter((d) => BASIC_RUNES.includes(d));
-  // Unspecified or colorless Power defaults to any basic rune in casual play.
-  const payDomains = specific.length ? specific : BASIC_RUNES;
-  const ready = p.runesBoard.filter((r) => !r.exhausted);
-  if (ready.length < energyNeeded)
-    return `Need ${energyNeeded} Energy — only ${ready.length} ready runes. (Runes ready in your Awaken Phase.)`;
-  const exhaustedOrder = ready.slice(0, energyNeeded);
-  // Power: recycled runes may be ready or already exhausted this payment.
-  const pool = [...p.runesBoard]; // all on-board runes can be recycled
-  const recycle: RuneOnBoard[] = [];
-  for (let i = 0; i < powerNeeded; i++) {
-    const r = pool.find((x) => payDomains.includes(x.domain) && !recycle.includes(x));
-    if (!r) return `Need ${powerNeeded} ${payDomains.join('/')} Power — not enough matching runes on board.`;
-    recycle.push(r);
-  }
-  exhaustedOrder.forEach((r) => {
-    r.exhausted = true;
-  });
+function autoPay(s: GameState, p: GamePlayer, def: CardDef, reserved?: GameUnit | null): string | null {
+  const plan = planPayment(p, def, board(s), !!s.showdown, cardDef, reserved);
+  if ('error' in plan) return plan.detail || plan.error!;
+  const { ready, taps, tapLegend, gold, recycle } = plan;
+  for (const r of ready) r.exhausted = true;
+  for (const u of taps) u.exhausted = true;
+  if (tapLegend) p.legendExhausted = true;
+  for (const u of gold) locateUnit(s, u.iid)?.remove();
+  if (taps.length || tapLegend || gold.length)
+    log(
+      s,
+      p.name +
+        ' pays with ' +
+        [...taps, ...gold]
+          .map((x) => x.name)
+          .concat(tapLegend ? ['Legend'] : [])
+          .join(', ') +
+        '.',
+    );
   recycle.forEach((r) => {
     p.runesBoard = p.runesBoard.filter((x) => x.iid !== r.iid);
     p.runeDeck.push({ code: r.code, name: r.name, domain: r.domain }); // recycled rune goes to the bottom of the rune deck
@@ -676,6 +686,19 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
     return;
   }
   leave(s, loc.u, 'trash');
+  const firstDeath = isUnit(loc.u) && !owner.friendlyDied;
+  if (isUnit(loc.u)) owner.friendlyDied = true;
+  if (isUnit(loc.u))
+    for (const ally of board(s).filter((x) => x.ownerId === loc.ownerId)) {
+      if (ally.code === 'unl-129-219') owner.xp++;
+      if (firstDeath && ally.code === 'ogn-118-298') drawCards(s, owner.userId, 1);
+    }
+  if (firstDeath && loc.u.code === 'ogn-118-298') drawCards(s, owner.userId, 1);
+  if (['ogn-216-298', 'unl-152-219'].includes(loc.u.code)) channel(owner, 1);
+  if (loc.u.code === 'sfd-155-221') owner.base.push(token(owner, 'gold', 'Gold'));
+  if (loc.u.code === 'ogn-239-298') recruits(s, owner, 3);
+  if (loc.u.code === 'unl-067-219')
+    chooseUnit(s, owner, 'hitFour', 'Deal 4 to an enemy unit', (x) => x.ownerId !== owner.userId);
   if (
     (alone && ['sfd-036-221', 'unl-221-219'].includes(loc.u.code)) ||
     (!alone && loc.u.code === 'unl-156-219')
@@ -683,7 +706,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
     drawCards(s, loc.ownerId, 1);
   if (loc.u.code === 'ogn-096-298') drawCards(s, owner.userId, 1);
   if (loc.u.code === 'sfd-167-221' && effectiveMight(loc.u, false) >= 5) drawCards(s, owner.userId, 2);
-  if (['unl-172-219','unl-172a-219'].includes(loc.u.code))
+  if (['unl-172-219', 'unl-172a-219'].includes(loc.u.code))
     drawCards(s, owner.userId, s.phase === 'beginning' && s.activePlayer === owner.userId ? 2 : 1);
   if (loc.u.code === 'ogn-075-298') {
     channel(owner, 2);
@@ -793,6 +816,23 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
   const field = q.field === undefined ? undefined : s.battlefields[q.field];
   s.decisions!.shift();
   switch (q.action) {
+    case 'hitFour':
+    case 'hitOne':
+      if (loc) hit(s, loc.u, q.action === 'hitOne' ? 1 : 4);
+      break;
+    case 'plusThree':
+    case 'plusOne':
+      if (loc) loc.u.buffT += q.action === 'plusOne' ? 1 : 3;
+      break;
+    case 'stunOne':
+      if (loc) loc.u.stunned = true;
+      break;
+    case 'giveBuff':
+      if (loc) loc.u.buff = true;
+      break;
+    case 'giveGanking':
+      if (loc) loc.u.ganking = true;
+      break;
     case 'captain':
       if (key0 === 'draw') drawCards(s, id, 1);
       if (key0 === 'buff' && loc) loc.u.buff = true;
@@ -934,13 +974,46 @@ function afterSpell(s: GameState, userId: string) {
 function isEquipment(u: GameUnit) {
   return cardDef(u.code)?.type === 'Gear' && /\bEquip\b/.test(cardDef(u.code)?.ability || '');
 }
-function isUnit(u:GameUnit){ return isFighter(u,cardDef); }
+function isUnit(u: GameUnit) {
+  return isFighter(u, cardDef);
+}
 function board(s: GameState) {
   return [...s.battlefields.flatMap((b) => b.units), ...Object.values(s.players).flatMap((p) => p.base)];
 }
 function channel(p: GamePlayer, n: number) {
   for (const rune of p.runeDeck.splice(0, n))
     p.runesBoard.push({ ...rune, iid: crypto.randomUUID(), exhausted: true });
+}
+function hit(s: GameState, u: GameUnit, n: number) {
+  const loc = locateUnit(s, u.iid);
+  if (!loc) return;
+  applyDamage(s, u, n);
+  if (u.damage > 0 && u.damage >= effectiveMight(u, false)) killUnit(s, loc);
+}
+function chooseUnit(
+  s: GameState,
+  p: GamePlayer,
+  action: string,
+  prompt: string,
+  filter: (u: GameUnit) => boolean = () => true,
+) {
+  offer(
+    s,
+    p.userId,
+    action,
+    prompt,
+    board(s)
+      .filter((x) => isUnit(x) && filter(x))
+      .map(choiceLabel),
+    p.userId,
+  );
+}
+function recruits(s: GameState, p: GamePlayer, count: number, dest = p.base) {
+  for (let i = 0; i < count; i++) {
+    const unit = token(p, 'recruit', 'Recruit', 1);
+    dest.push(unit);
+    enter(s, p, unit);
+  }
 }
 function enter(s: GameState, p: GamePlayer, u: GameUnit) {
   u.exhausted = !p.readyEntry && !cardDef(u.code)?.ability?.startsWith('I enter ready.');
@@ -953,7 +1026,71 @@ function enter(s: GameState, p: GamePlayer, u: GameUnit) {
     p.fanfare = p.fanfare.map((n) => n - 1).filter(Boolean);
   }
   const team = board(s).filter((x) => x.ownerId === p.userId && isUnit(x));
+  const field = s.battlefields.find((b) => b.units.includes(u));
+  if (field?.controllerId === p.userId && ['rad-149-167', 'rad-173-167'].includes(p.legendCode || ''))
+    u.exhausted = false;
+  if (u.code.startsWith('token-') && team.some((x) => ['sfd-171-221', 'sfd-171a-221'].includes(x.code)))
+    u.exhausted = false;
+  for (const x of team)
+    if (x !== u) {
+      if (x.code === 'ven-121-166') x.buffT += 2;
+      if (x.code === 'ogn-139-298') x.buff = true;
+    }
+  if (['unl-183-219', 'unl-227-219', 'unl-227-star-219'].includes(p.legendCode || ''))
+    chooseUnit(s, p, 'plusOne', 'Give a unit +1 Might this turn');
   switch (u.code) {
+    case 'ogs-009-024':
+      u.exhausted = false;
+      break;
+    case 'unl-008-219':
+      if (Object.values(s.players).some((x) => x.friendlyDied)) u.exhausted = false;
+      break;
+    case 'unl-151-219':
+      if (p.xp >= 3) u.exhausted = false;
+      break;
+    case 'unl-034-219':
+      p.xp += 2;
+      break;
+    case 'ogn-137-298':
+      channel(p, 1);
+      break;
+    case 'ogn-217-298':
+      if ((p.played || 0) > 1) u.buff = true;
+      break;
+    case 'ven-026-166':
+      chooseUnit(s, p, 'plusThree', 'Give a unit +3 Might this turn');
+      break;
+    case 'ogn-051-298':
+      chooseUnit(s, p, 'stunOne', 'Stun a unit');
+      break;
+    case 'sfd-007-221':
+      chooseUnit(s, p, 'giveGanking', 'Give a unit Ganking this turn');
+      break;
+    case 'ogn-132-298':
+      chooseUnit(s, p, 'readyOne', 'Ready another unit', (x) => x !== u);
+      break;
+    case 'ogn-136-298':
+      chooseUnit(s, p, 'giveBuff', 'Buff another friendly unit', (x) => x !== u && x.ownerId === p.userId);
+      break;
+    case 'ogn-234-298':
+      chooseUnit(s, p, 'sac', 'Kill an enemy unit', (x) => x.ownerId !== p.userId);
+      break;
+    case 'ogn-165-298':
+    case 'ogs-010-024': {
+      const type = u.code === 'ogn-165-298' ? 'Unit' : 'Spell';
+      offer(
+        s,
+        p.userId,
+        'retrieve',
+        'Return a ' + type + ' from trash',
+        p.trash.filter((x) => cardDef(x.code)?.type === type).map(choiceLabel),
+        p.userId,
+      );
+      break;
+    }
+    case 'ogs-018-024':
+      for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, 3);
+      break;
     case 'rad-001-167':
     case 'rad-023a-167':
       offer(
@@ -1011,27 +1148,46 @@ function enter(s: GameState, p: GamePlayer, u: GameUnit) {
       );
       break;
     case 'sfd-091-221':
-      offer(s, p.userId, 'captain', 'Choose an entry effect', [
-        {id:'draw',label:'Draw one card'}, {id:'buff',label:'Buff this unit'}, {id:'skip',label:'Skip'}
-      ], p.userId, 1, undefined, u.iid);
+      offer(
+        s,
+        p.userId,
+        'captain',
+        'Choose an entry effect',
+        [
+          { id: 'draw', label: 'Draw one card' },
+          { id: 'buff', label: 'Buff this unit' },
+          { id: 'skip', label: 'Skip' },
+        ],
+        p.userId,
+        1,
+        undefined,
+        u.iid,
+      );
       break;
     case 'rad-099-167': {
-      const others = Object.values(s.players).filter(x=>x!==p);
+      const others = Object.values(s.players).filter((x) => x !== p);
       if (others.length === 1) {
         drawCards(s, p.userId, 1);
         drawCards(s, others[0].userId, 1);
-      } else if (others.length) offer(s,p.userId,'negotiate','Choose an opponent',
-          others.map(x=>({id:x.userId,label:x.name})),p.userId);
+      } else if (others.length)
+        offer(
+          s,
+          p.userId,
+          'negotiate',
+          'Choose an opponent',
+          others.map((x) => ({ id: x.userId, label: x.name })),
+          p.userId,
+        );
       break;
     }
     case 'ogn-038-298':
-      drawCards(s, p.userId, team.filter(x=>effectiveMight(x,false)>=5).length);
+      drawCards(s, p.userId, team.filter((x) => effectiveMight(x, false) >= 5).length);
       break;
     case 'sfd-027-221':
-      if(p.hand.length<=2) u.exhausted=false;
+      if (p.hand.length <= 2) u.exhausted = false;
       break;
     case 'unl-040-219':
-      if(p.xp>=6) drawCards(s,p.userId,1);
+      if (p.xp >= 6) drawCards(s, p.userId, 1);
       break;
     case 'ogn-087-298':
     case 'ven-048-166':
@@ -1085,7 +1241,9 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
   const relocate = (u: GameUnit, zone: 'hand' | 'base' | 'field') => {
     const loc = locateUnit(s, u.iid);
     if (!loc) return;
+    if (zone === 'base' && loc.fromBf !== null && blocksHome(s, u, loc.fromBf)) return;
     loc.remove();
+    if (zone !== 'hand') moved(s, u, loc.fromBf, zone === 'base' ? null : (bfIdx ?? null));
     if (zone === 'hand') leave(s, u, 'hand');
     if (zone === 'base') s.players[u.ownerId].base.push(u);
     if (zone === 'field' && field && bfIdx != null) {
@@ -1657,6 +1815,26 @@ function resolveSpell(
     ].includes(fx.k);
     if (needsT && !target) continue;
     switch (fx.k) {
+      case 'permanentBuff':
+        if (target) target.buff = true;
+        break;
+      case 'giveGanking':
+        if (target) target.ganking = true;
+        break;
+      case 'summonRecruit':
+        recruits(s, p, 1);
+        break;
+      case 'channelOrDraw':
+        if (p.runeDeck.length) channel(p, 1);
+        else drawCards(s, userId, 1);
+        break;
+      case 'readyEntryDraw':
+        p.readyEntry = true;
+        drawCards(s, userId, 1);
+        break;
+      case 'fieldDamage':
+        for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, fx.n || 1);
+        break;
       case 'dmg': {
         if (!target) break;
         const loc = locateUnit(s, target.iid);
@@ -2011,7 +2189,9 @@ function resolveSpell(
         if (!loc) break;
         const owner = s.players[loc.ownerId];
         const dest = extras?.bfIdx != null ? s.battlefields[extras.bfIdx] : null;
+        if (!dest && loc.fromBf !== null && blocksHome(s, loc.u, loc.fromBf)) break;
         loc.remove();
+        moved(s, loc.u, loc.fromBf, extras?.bfIdx ?? null);
         if (dest) {
           dest.units.push(loc.u);
           log(s, `${def.name} moves ${loc.u.name} to ${dest.name}.`);
@@ -2036,9 +2216,10 @@ function resolveSpell(
       case 'moveHome': {
         if (!target) break;
         const loc = locateUnit(s, target.iid);
-        if (!loc || loc.fromBf === null) break;
+        if (!loc || loc.fromBf === null || blocksHome(s, loc.u, loc.fromBf)) break;
         loc.remove();
         s.players[loc.ownerId].base.push(loc.u);
+        moved(s, loc.u, loc.fromBf, null);
         log(s, `${def.name} moves ${loc.u.name} back to ${s.players[loc.ownerId].name}'s base.`);
         updateControl(s, loc.fromBf);
         break;
@@ -2163,10 +2344,17 @@ export function playCard(
     window = 'main';
   }
 
-  const cost = `${def.energy ?? 0} Energy${def.power ? ` + ${def.power} ${def.domains.join('/')} Power` : ''}`;
+  const energy = energyCost(def, p);
+  const cost = `${energy} Energy${def.power ? ` + ${def.power} ${def.domains.join('/')} Power` : ''}`;
 
   if (def.type === 'Unit') {
-    const err = autoPay(s, p, def);
+    if (bfIdx !== null && s.battlefields[bfIdx].code === 'sfd-216-221') return 'Units cannot be played here.';
+    if (
+      def.code === 'sfd-015-221' &&
+      (bfIdx === null || (s as GameState & WithConquered).conquered?.[bfIdx] !== userId)
+    )
+      return 'Choose a battlefield you conquered this turn.';
+    const err = autoPay(s, p, { ...def, energy });
     if (err) return err;
     if (fromChampion) p.championZone = p.championZone.filter((u) => u.iid !== iid);
     else p.hand = p.hand.filter((u) => u.iid !== iid);
@@ -2255,7 +2443,7 @@ export function playCard(
     const payer = costId ? locateUnit(s, costId)?.u : null;
     if ((def.addCost || costId) && (!payer || !isUnit(payer) || payer.ownerId !== userId || payer.exhausted))
       return 'Choose a ready friendly unit to exhaust.';
-    const err = autoPay(s, p, def);
+    const err = autoPay(s, p, def, payer);
     if (err) return err;
     if (payer) payer.exhausted = true;
     if (rule?.effect === 'exchange') killUnit(s, locateUnit(s, selected[0])!);
@@ -2281,6 +2469,11 @@ export function playCard(
     };
     p.played = (p.played || 0) + 1;
     s.chain.push(item);
+    for (const x of board(s).filter((x) => x.ownerId === userId)) {
+      if (x.code === 'ogn-103-298') x.buffT++;
+      if (x.code === 'sfd-142-221' && (target === x || selected.includes(x.iid))) drawCards(s, userId, 1);
+    }
+    if (p.legendCode === 'ogs-021-024' && (def.energy || 0) >= 5) drawCards(s, userId, 1);
     s.spellsPlayed[userId] = (s.spellsPlayed[userId] || 0) + 1;
     log(s, `${p.name} plays ${def.name} (cost ${cost}) — it waits on the Chain.`);
     // Priority: the caster may add another Reaction first, then the other players.
@@ -2319,7 +2512,9 @@ export function playCard(
         undefined,
         card.iid,
       );
-    if (!def.fx?.length && !def.kw.deploy) log(s, def.name + ' has manual gear abilities.');
+    for (const x of board(s)) if (x.ownerId === userId && x.code === 'ogn-091-298') x.exhausted = false;
+    if (!def.fx?.length && !def.kw.deploy && !powerGear.has(def.code) && def.code !== 'ogn-098-298')
+      log(s, def.name + ' has manual gear abilities.');
     return null;
   }
 
@@ -2429,6 +2624,19 @@ function advanceFocus(s: GameState): void {
 function openShowdown(s: GameState, bfIdx: number, starterId: string): void {
   const bf = s.battlefields[bfIdx];
   for (const u of playerUnitsAt(s, bfIdx, starterId)) {
+    const enemies = bf.units.filter((x) => isUnit(x) && x.ownerId !== starterId);
+    if (['ogn-238-298', 'ogn-238a-298', 'ven-184-166', 'ogn-130-298'].includes(u.code)) {
+      const stun = u.code !== 'ogn-130-298';
+      offer(
+        s,
+        starterId,
+        stun ? 'stunOne' : 'hitOne',
+        stun ? 'Stun an enemy here' : 'Deal 1 to an enemy here',
+        enemies.map(choiceLabel),
+        starterId,
+      );
+    }
+    if (u.code === 'ogn-148-298') for (const enemy of enemies) hit(s, enemy, 3);
     if (u.code === 'ven-020-166')
       offer(
         s,
@@ -2457,9 +2665,17 @@ export function legendAbility(
   discardIid?: string | null,
 ): string | null {
   if (s.decisions?.length) return 'Finish the pending decision first.';
-  if (s.status !== 'playing' || s.phase !== 'main' || s.activePlayer !== userId) return 'Not your turn.';
+  if (s.status !== 'playing' || s.phase !== 'main' || s.chain.length)
+    return 'Finish the current chain first.';
   const p = s.players[userId];
-  if (s.chain.length || s.showdown) return 'Resolve the chain or showdown first.';
+  if (!p) return 'Only seated players may act.';
+  if (
+    s.showdown
+      ? s.showdown.focusId !== userId ||
+        !['ven-147-166', 'ven-193-166', 'ven-193-star-166'].includes(p.legendCode || '')
+      : s.activePlayer !== userId
+  )
+    return 'Not your action window.';
   if (!p.legendCode) return 'You have no Legend.';
   if (p.legendExhausted) return 'Your Legend is exhausted.';
   const def = cardDef(p.legendCode);
@@ -2490,12 +2706,28 @@ export function legendAbility(
     } as unknown as CardDef);
     if (err) return err;
   }
+  if (s.showdown) s.showdown.passed = 0;
   if (def.act.exhaust) p.legendExhausted = true;
   log(s, `${p.name} uses ${def.name}'s ability (cost: ${costParts.join(' + ') || 'none'}).`);
   resolveSpell(s, userId, { ...def, fx: def.act.fx }, target, { discardIid: discard?.iid });
   return null;
 }
 
+function blocksHome(s: GameState, u: GameUnit, from: number) {
+  return (
+    u.code === 'unl-111-219' ||
+    s.battlefields[from].code === 'ogn-295-298' ||
+    board(s).some((x) => x.code === 'sfd-014-221')
+  );
+}
+function moved(s: GameState, u: GameUnit, from: number | null, to: number | null) {
+  if (from === to) return;
+  const p = s.players[u.ownerId];
+  if (from !== null && s.battlefields[from].code === 'ogn-277-298') u.buffT++;
+  if (u.code === 'sfd-048-221') drawCards(s, p.userId, 1);
+  if (u.code === 'sfd-130-221') p.base.push(token(p, 'gold', 'Gold'));
+  if (u.code === 'ogn-222-298' && to !== null) recruits(s, p, 1, s.battlefields[to].units);
+}
 export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: number | null): string | null {
   if (s.decisions?.length) return 'Finish the pending decision first.';
   if (s.chain.length) return 'Resolve the chain before moving.';
@@ -2518,6 +2750,14 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
   if (!unit || !isUnit(unit)) return 'That unit is not on your board.';
   if (bfIdx !== null && !s.battlefields[bfIdx]) return 'Choose an existing battlefield.';
   if ((bfIdx === null && from === 'base') || bfIdx === from) return 'Choose a different destination.';
+  if (
+    from !== 'base' &&
+    bfIdx !== null &&
+    s.battlefields[bfIdx].code !== 'unl-t01' &&
+    !canCross(unit, cardDef(unit.code)?.ability || '', s.battlefields[from].code)
+  )
+    return 'Moving between battlefields requires Ganking.';
+  if (from !== 'base' && bfIdx === null && blocksHome(s, unit, from)) return 'This unit cannot move to base.';
   if (unit.exhausted)
     return `${unit.name} is exhausted — a unit's move costs an exhaust, so it moves once per turn.`;
   if (unit.cantMove) return `${unit.name} can't move this turn.`;
@@ -2528,6 +2768,7 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
     const bf = s.battlefields[from as number];
     bf.units = bf.units.filter((u) => u.iid !== iid);
     p.base.push(unit);
+    moved(s, unit, from, null);
     log(s, `${p.name} moves ${unit.name} back to their base.`);
     updateControl(s, from as number);
     return null;
@@ -2541,6 +2782,7 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
   }
   const enemyThere = bf.units.some((u) => isUnit(u) && u.ownerId !== userId);
   bf.units.push(unit);
+  moved(s, unit, from === 'base' ? null : from, bfIdx);
   log(s, p.name + ' moves ' + unit.name + ' to ' + bf.name + '.');
   if (enemyThere) openShowdown(s, bfIdx, userId);
   else if (bf.controllerId !== userId) takeControl(s, userId, bfIdx);
@@ -2553,6 +2795,7 @@ function takeControl(s: GameState, userId: string, bfIdx: number): void {
   if (bf.controllerId === userId) return;
   bf.controllerId = userId;
   const p = s.players[userId];
+  if (p.legendCode === 'ogs-023-024' && playerUnitsAt(s, bfIdx, userId).length >= 4) drawCards(s, userId, 2);
   for (const u of playerUnitsAt(s, bfIdx, userId)) {
     if (['unl-222-219', 'sfd-069-221'].includes(u.code)) p.base.push(token(p, 'gold', 'Gold'));
     if (u.code === 'unl-027-219')
@@ -2568,7 +2811,11 @@ function takeControl(s: GameState, userId: string, bfIdx: number): void {
       );
   }
   if (bf.code === 'sfd-217-221') {
-    drawCards(s, userId, s.battlefields.filter(other => other !== bf && other.controllerId === userId).length);
+    drawCards(
+      s,
+      userId,
+      s.battlefields.filter((other) => other !== bf && other.controllerId === userId).length,
+    );
   }
   if (!conqueredThisTurn(s, bfIdx)) {
     p.score += 1;
@@ -2610,9 +2857,15 @@ function updateControl(s: GameState, bfIdx: number): void {
 
 export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): void {
   const bf = s.battlefields[bfIdx];
-  const {atk,def,strength,atkMight,defMight}=combat(bf.units,attackerId,cardDef);
-  const defenderId=def[0]?.ownerId;
-  if(!defenderId)return;
+  const { atk, def, strength, atkMight, defMight } = combat(
+    bf.units,
+    attackerId,
+    cardDef,
+    bf.code,
+    s.players,
+  );
+  const defenderId = def[0]?.ownerId;
+  if (!defenderId) return;
   log(
     s,
     `Combat at ${bf.name}: attacker ${s.players[attackerId].name} ${atkMight} Might vs defender ${s.players[defenderId].name} ${defMight} Might.`,
@@ -2620,10 +2873,12 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
 
   // Assign damage: attacker first, lethal-first; Tank units must be assigned first.
   const assign = (dmg: number, targets: GameUnit[], defending: boolean): void => {
-    const order = [
-      ...targets.filter((u) => cardDef(u.code)?.kw.tank || u.tankT),
-      ...targets.filter((u) => !(cardDef(u.code)?.kw.tank || u.tankT)),
-    ];
+    const order = (defending ? atk : def).some((x) => x.code === 'ven-004-166')
+      ? targets
+      : [
+          ...targets.filter((u) => cardDef(u.code)?.kw.tank || u.tankT),
+          ...targets.filter((u) => !(cardDef(u.code)?.kw.tank || u.tankT)),
+        ];
     let left = dmg;
     for (const t of order) {
       if (left <= 0) break;
@@ -2653,10 +2908,14 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
   // Control: side with surviving units takes/holds the battlefield.
   const atkLeft = playerUnitsAt(s, bfIdx, attackerId);
   const defLeft = bf.units.filter((u) => isUnit(u) && u.ownerId !== attackerId);
-  const victor = atkLeft.length && !defLeft.length ? attackerId :
-    defLeft.length && !atkLeft.length ? defenderId : undefined;
-  if (victor && ['sfd-185-221','sfd-242-221'].includes(s.players[victor].legendCode || ''))
-    drawCards(s,victor,1);
+  const victor =
+    atkLeft.length && !defLeft.length
+      ? attackerId
+      : defLeft.length && !atkLeft.length
+        ? defenderId
+        : undefined;
+  if (victor && ['sfd-185-221', 'sfd-242-221'].includes(s.players[victor].legendCode || ''))
+    drawCards(s, victor, 1);
   if (atkLeft.length && !defLeft.length && bf.controllerId !== attackerId) {
     takeControl(s, attackerId, bfIdx);
   } else if (!atkLeft.length && !defLeft.length) {
@@ -2668,17 +2927,20 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
   checkWin(s);
 }
 
+function finish(s: GameState, p: GamePlayer, message: string) {
+  s.status = 'gameover';
+  s.winnerId = p.userId;
+  s.decisions = [];
+  s.pendingPass = undefined;
+  s.awaiting = [];
+  s.showdown = null;
+  log(s, message);
+}
 export function checkWin(s: GameState): void {
   if (s.status !== 'playing') return;
   for (const p of Object.values(s.players)) {
     if (p.score >= VICTORY_SCORE) {
-      s.status = 'gameover';
-      s.winnerId = p.userId;
-      s.decisions = [];
-      s.pendingPass = undefined;
-      s.awaiting = [];
-      s.showdown = null;
-      log(s, `★ ${p.name} wins with ${p.score} points (Victory Score ${VICTORY_SCORE})!`);
+      finish(s, p, `★ ${p.name} wins with ${p.score} points (Victory Score ${VICTORY_SCORE})!`);
       return;
     }
   }

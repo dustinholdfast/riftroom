@@ -1,4 +1,5 @@
-import {reviewed} from './review';
+import { effectChecks, remaining } from './effectChecks';
+import { reviewed } from './review';
 import { rules } from './advanced';
 import overrides from '../data/spell-fx.json';
 
@@ -64,7 +65,8 @@ type Entry = {
 };
 export function support(c: Entry) {
   if (!c?.type) return 'Unsupported';
-  if(reviewed[c.code])return reviewed[c.code].result;
+  if (effectChecks[c.code]) return remaining[c.code] ? 'Partial' : 'Automated';
+  if (reviewed[c.code]) return reviewed[c.code].result;
   if (automated.has(c.code) || c.type === 'Rune' || (c.type === 'Unit' && !c.ability)) return 'Automated';
   if (c.type === 'Spell') {
     const rule = rules[c.code];
@@ -96,14 +98,15 @@ const notes: Record<string, string> = {
   buffAll: 'Buffs the team without spending existing buffs.',
   empower: 'Tracks Empowered. Only Punching Poro gets an automatic Might bonus.',
   detach: 'Uses the first tracked attachment.',
-  gold: 'Creates exhausted Gold. Spending Gold is manual.',
-  readyEntry: 'Gold spending and face-down play are manual.',
+  gold: 'Creates exhausted Gold. Ready Gold can pay for Power.',
+  readyEntry: 'Face-down play is manual.',
   open: 'Ganking is tracked. Movement restrictions are not fully automated.',
   capture: 'Uses the low-Might option without spending XP.',
 };
 export function supportNote(c: Entry) {
-  const check=reviewed[c.code];
-  if(check)return check.evidence+'. '+(check.gap||'Core effect checked in a focused scenario.');
+  if (effectChecks[c.code]) return remaining[c.code] || 'Core effect checked in an outcome test.';
+  const check = reviewed[c.code];
+  if (check) return check.evidence + '. ' + (check.gap || 'Core effect checked in a focused scenario.');
   if (c.power && c.domains?.length === 0)
     return 'Missing domain in catalog. Casual play accepts any basic rune for Power. Verify the printed cost and effects.';
   const status = support(c);

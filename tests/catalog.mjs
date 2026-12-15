@@ -26,17 +26,17 @@ for (const row of rows) {
   assert(c && row.status === g.support(c), row.code);
   assert(row.name && row.note && row.evidence);
   if (row.type === 'Spell') assert(c.fx?.length);
-  if (row.work === 'Fixed') assert(g.reviewed[row.code]);
+  if (row.work === 'Outcome tested') assert(row.evidence);
 }
 const totals = g.totals(rows);
 assert.deepEqual(
   totals.map((t) => t.before),
-  [118, 401, 886, 2],
+  [163, 367, 875, 2],
 );
-assert(totals[0].count >= 160);
-assert.equal(rows.filter((r) => r.work === 'Fixed').length, 20);
-assert.equal(rows.filter((r) => r.work === 'Verified').length, 29);
-assert.equal(rows.filter((r) => r.flags.includes('Missing Power domain')).length, 7);
+assert(totals[0].count >= 250);
+assert.equal(rows.filter((r) => r.work === 'Outcome tested').length, 123);
+assert.equal(rows.filter((r) => r.powerCheck).length, 7);
+assert.equal(rows.filter((r) => r.flags.includes('Missing Power domain')).length, 0);
 console.table(totals);
 for (const topic of new Set(rows.flatMap((r) => r.topics))) {
   const remaining = rows.filter((r) => r.topics.includes(topic) && ['Manual', 'Partial'].includes(r.status));

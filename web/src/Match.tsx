@@ -1,3 +1,4 @@
+import { planPayment, energyCost } from '../../src/resources';
 import { isFighter, might } from '../../src/combat';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameState, Defs } from './room';
@@ -123,11 +124,14 @@ export function availability(game: GameState, p: Player, u: Piece, defs: Defs) {
         : game.activePlayer !== p.userId || game.phase !== 'main'
   )
     return 'Wait';
-  const energy = (d.energy || 0) - p.runesBoard.filter((r) => !r.exhausted).length;
-  if (energy > 0) return 'Need ' + energy + ' energy';
-  const domains = d.domains.filter((x) => x !== 'Colorless');
-  if ((d.power || 0) > p.runesBoard.filter((r) => !domains.length || domains.includes(r.domain)).length)
-    return 'Need power';
+  const plan = planPayment(
+    p,
+    { ...d, energy: energyCost(d, p) },
+    [...p.base, ...game.battlefields.flatMap((b) => b.units)],
+    !!game.showdown,
+    (code) => defs[code],
+  );
+  if (plan.error) return plan.error;
   if (d.type === 'Spell' && !d.fx?.length) return 'Manual';
   const lookup = (code: string) => defs[code];
   const fields = game.battlefields.flatMap((b) => b.units);

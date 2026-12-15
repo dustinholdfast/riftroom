@@ -41,11 +41,13 @@ export default function Coverage() {
       (!type || r.type === type) &&
       (!topic || r.topics.includes(topic)) &&
       (!review ||
-        (review === 'Flagged'
-          ? r.flags.length > 0
-          : review === 'Changed'
-            ? r.baseline !== r.status
-            : r.work === review)) &&
+        (review === 'Printed costs'
+          ? !!r.powerCheck
+          : review === 'Flagged'
+            ? r.flags.length > 0
+            : review === 'Changed'
+              ? r.baseline !== r.status
+              : r.work === review)) &&
       [r.name, r.code, r.ability, r.engine].join(' ').toLowerCase().includes(query.toLowerCase().trim()),
   );
   const from = page * limit;
@@ -116,10 +118,10 @@ export default function Coverage() {
           markers.
         </p>
         <p>
-          Fixed means a new outcome test exposed a mismatch that was corrected. Verified means the existing
-          behavior passed a focused test. Baseline entries retain their earlier classification. Topic tags
-          come from card text and may overlap. A spell smoke test checks that it runs, without proving every
-          interaction.
+          Changes compare with the previous release (163 automated entries). Outcome tested covers 123
+          printings with new checks. Printed costs shows seven domain corrections tested with matching and
+          mismatched resources. Both filters include Hush and Raucous Anthem. Topic tags come from card text
+          and may overlap. A spell smoke test checks that it runs, without proving every interaction.
         </p>
       </details>
       <div className="audit-tools">
@@ -137,7 +139,12 @@ export default function Coverage() {
         </label>
         {list('Type', [...new Set(rows.map((r) => r.type))].sort(), type, pickType)}
         {list('Topic', [...new Set(rows.flatMap((r) => r.topics))].sort(), topic, pickTopic)}
-        {list('Review', ['Fixed', 'Verified', 'Changed', 'Flagged', 'Baseline'], review, pickReview)}
+        {list(
+          'Review',
+          ['Outcome tested', 'Printed costs', 'Changed', 'Flagged', 'Baseline'],
+          review,
+          pickReview,
+        )}
         <button
           onClick={() => {
             turn(0);

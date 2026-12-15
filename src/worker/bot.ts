@@ -149,7 +149,7 @@ export function botStep(s: GameState, level: BotLevel = 'normal'): string | null
         else if (eMight === 0) score = bf.controllerId === BOT_ID ? 2 : 3; // free takeover
         else if (level === 'hard') {
           // Include deployed gear, allies, buffs and duel bonuses in the same calculation as combat.
-          const fight=combat([...bf.units,u],BOT_ID,cardDef);
+          const fight=combat([...bf.units,u],BOT_ID,cardDef,bf.code,s.players);
           score=fight.atkMight>fight.defMight?4:0;
         }
         else score = myMight >= eMight ? 1 : 0;                            // Normal fights fair odds

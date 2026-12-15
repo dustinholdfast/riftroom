@@ -1,3 +1,4 @@
+import {canCross} from '../../src/combat';
 import type {Deadline} from '../../src/worker/clock';
 import {Hand} from './Hand';
 import {combat,might,isFighter} from '../../src/combat';
@@ -24,9 +25,9 @@ const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
 
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
-interface GameUnit { buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
+interface GameUnit { ganking?:boolean;temporary?:boolean; buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
-interface GamePlayer { userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
+interface GamePlayer { played?:number; userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
 interface ChainItem { id: string; code: string; name: string; ownerId: string; fx?: unknown[]; targetIid?: string }
 interface Showdown { bfIdx: number; starterId: string; focusId: string; passed: number }
@@ -358,9 +359,9 @@ function Trash({p,defs}:{p:GamePlayer;defs:Defs}){
  {p.banished.map(u=><button key={u.iid} className="lens-link" data-card={u.code} data-inspect>{defs[u.code]?.fullName||u.name}</button>)}</details>:null}</div>;
 }
 
-function PlayerHalf({ champion,p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
+function PlayerHalf({ legendFocus,champion,p, defs, userId, send, isMyTurn, me, bfNames, dragProps, onUnitClick, isTargetable, onStartTarget }: {
   champion?:React.ReactNode;
-  p: GamePlayer; defs: Defs; userId: string; send: (m: object) => void; isMyTurn: boolean; me: boolean;
+  legendFocus?:boolean; p: GamePlayer; defs: Defs; userId: string; send: (m: object) => void; isMyTurn: boolean; me: boolean;
   bfNames: string[]; dragProps?: { onDragStart: (d: { kind: 'move' | 'play'; iid: string }) => void; baseDrop?: Record<string, unknown> };
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
   onStartTarget?: (iid: string, def: CardRow, forLegend?: boolean) => void;
@@ -374,10 +375,10 @@ function PlayerHalf({ champion,p, defs, userId, send, isMyTurn, me, bfNames, dra
           <MatZone label="Hero" area="hero">
             {legend?.imageUrl ? (
               <div className="tile">
-                <div className={`tile-imgwrap ${me && isMyTurn && !p.legendExhausted && legend.act ? '' : ''}`}
-                  style={{ cursor: me && isMyTurn && !p.legendExhausted && legend.act ? 'pointer' : 'default' }}
+                <div className={`tile-imgwrap ${me && (isMyTurn || legendFocus) && !p.legendExhausted && legend.act ? '' : ''}`}
+                  style={{ cursor: me && (isMyTurn || legendFocus) && !p.legendExhausted && legend.act ? 'pointer' : 'default' }}
                   onClick={() => {
-                    if (!(me && isMyTurn && !p.legendExhausted && legend.act)) return;
+                    if (!(me && (isMyTurn || legendFocus) && !p.legendExhausted && legend.act)) return;
                     if (legend.act.needUnit || legend.act.fx?.some((f) => f.k === 'discard')) {
                       onStartTarget?.(p.legendCode as string, legend, true);
                     } else {
@@ -593,20 +594,20 @@ export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx
         ))}
         <div className="bfstrip" id="battlefields" tabIndex={-1}>
           {game.battlefields[0] && (
-            <Battlefield showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield players={game.players} showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={0} bf={game.battlefields[0]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[0].controllerId ? game.players[game.battlefields[0].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(0) : undefined} dragging={!!dragging} />
           )}
           <div className="wheelbox"><ScoreWheel game={game} userId={userId} /></div>
           {game.battlefields[1] && (
-            <Battlefield showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
+            <Battlefield players={game.players} showdown={game.showdown} choose={needsBf?onBfClick:undefined} idx={1} bf={game.battlefields[1]} userId={userId} send={send} isMyTurn={isMyTurn} defs={defs}
               controllerName={game.battlefields[1].controllerId ? game.players[game.battlefields[1].controllerId]?.name : null}
               onUnitClick={onUnitClick} isTargetable={isTargetable}
               onDragStart={(d) => setDragging(d)} drop={dragging ? dropOn(1) : undefined} dragging={!!dragging} />
           )}
         </div>
-        {me && <PlayerHalf p={me} champion={<Hand champion game={game} userId={userId} defs={defs} send={send} target={onStartTarget}
+        {me && <PlayerHalf legendFocus={!targeting && game.showdown?.focusId===userId && !game.chain.length && !game.decisions?.length && ['ven-147-166','ven-193-166','ven-193-star-166'].includes(me.legendCode||'')} p={me} champion={<Hand champion game={game} userId={userId} defs={defs} send={send} target={onStartTarget}
           discard={false} choose={onHandCardClick} busy={!!targeting||!!game.decisions?.length}
           fallback={placeholderFor} drag={iid=>setDragging(iid?{kind:'play',iid}:null)}/>} defs={defs} userId={userId} send={send} isMyTurn={isMyTurn} me
           bfNames={bfNames} dragProps={dragProps} onUnitClick={onUnitClick} isTargetable={isTargetable} onStartTarget={onStartTarget} />}
@@ -721,14 +722,14 @@ function SetupView({ game, userId, send, defs }: { game: GameState; userId: stri
   );
 }
 
-function Battlefield({ showdown,choose,idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
-  showdown:Showdown|null;choose?:(idx:number)=>void;idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
+function Battlefield({ players,showdown,choose,idx, bf, userId, send, isMyTurn, defs, controllerName, onUnitClick, isTargetable, onDragStart, drop, dragging }: {
+  players:GameState["players"];showdown:Showdown|null;choose?:(idx:number)=>void;idx: number; bf: Battlefield; userId: string; send: (m: object) => void; isMyTurn: boolean; defs: Defs; controllerName: string | null;
   onUnitClick?: (u: GameUnit) => void; isTargetable?: (u: GameUnit) => boolean;
   onDragStart?: (d: { kind: 'move' | 'play'; iid: string }) => void;
   drop?: Record<string, unknown>; dragging?: boolean;
 }) {
   const lookup=(code:string)=>defs[code];
-  const fight=showdown?.bfIdx===idx?combat(bf.units,showdown.starterId,lookup):null;
+  const fight=showdown?.bfIdx===idx?combat(bf.units,showdown.starterId,lookup,bf.code,players):null;
   const mine = bf.controllerId === userId;
   const theirs = !!bf.controllerId && !mine;
   return (
@@ -765,7 +766,8 @@ function Battlefield({ showdown,choose,idx, bf, userId, send, isMyTurn, defs, co
             <span className="uname">{u.name}</span>
             {u.ownerId === userId && isMyTurn && !u.exhausted && !u.cantMove && isFighter(u,lookup) && !isTargetable?.(u) && (
               <div className="tilebtns">
-                <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>
+                {bf.code!=='ogn-295-298' && u.code!=='unl-111-219' && <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>}
+                {canCross(u,defs[u.code]?.ability||'',bf.code) && <button onClick={()=>send({type:'game_move',iid:u.iid,bfIdx:1-idx})}>→ BF{2-idx}</button>}
               </div>
             )}
           </div>

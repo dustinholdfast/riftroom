@@ -1,36 +1,45 @@
-# RiftRoom rules audit
+# RiftRoom rules audit · Phase 4
 
-Across 1,407 printings representing 1,103 distinct names, the engine now classifies 163 as automated (11.6%), up from 118 (8.4%) at f19957d. The audit counts each printing once, including alternate art. Automated means the core effect runs in the engine. Interactions with other cards can still require review.
-
-## What changed
-
-- 29 printings already resolved correctly in focused tests and moved from Partial to Automated.
-- 20 printings exposed errors. Fixes moved 16 to Automated and one to Partial. Two stayed Partial and one stayed Automated.
-- Winning a hold now ends the turn before further channeling or drawing. Supernova now draws two after damage. Iterative Design produces one Mech.
-- Three corrected cards still need work. Iterative Design needs Flow handling from trash, Clairvoyance needs Predict ordering, and Unsung Hero needs contextual Might checks.
+The preview classifies **268 of 1,407 printings (19.0%)** as automated, up from 163 (11.6%) at e61e672. Alternate printings count separately. Automated covers the core effect. Interactions with other cards can still require review.
 
 | Type | Automated | Partial | Manual | Unsupported |
 | --- | ---: | ---: | ---: | ---: |
-| Unit | 54 | 131 | 557 | 0 |
-| Spell | 74 | 197 | 0 | 0 |
-| Legend | 2 | 21 | 122 | 0 |
-| Gear | 0 | 14 | 126 | 0 |
-| Battlefield | 3 | 4 | 70 | 0 |
+| Unit | 106 | 122 | 514 | 0 |
+| Spell | 81 | 190 | 0 | 0 |
+| Legend | 25 | 21 | 99 | 0 |
+| Gear | 14 | 13 | 113 | 0 |
+| Battlefield | 12 | 5 | 60 | 0 |
 | Rune | 30 | 0 | 0 | 0 |
 | Token | 0 | 0 | 0 | 2 |
-| **Preview** | **163** | **367** | **875** | **2** |
-| Previous release | 118 | 401 | 886 | 2 |
+| **Preview** | **268** | **351** | **786** | **2** |
+| Previous release | 163 | 367 | 875 | 2 |
 
-Partial means the engine handles some aspects and players may need to resolve others. Manual entries require freeform play for the card text. Buff and XP Tracker are reference markers.
+## What changed
 
-## How to verify
+- The new effect checks cover 123 printings across 96 distinct card names. Of these, 74 moved from Manual to Automated and 31 from Partial to Automated. This includes previously working effects verified by new assertions.
+- Fifteen moved from Manual to Partial and three remained Partial. These cases need work on simultaneous deaths, Might outside combat, secondary play and token effects, or carrying over unused Energy.
+- The server and hand hints share a payment planner. It uses ready runes for Energy first, then eligible sources for any shortfall. For Power, it prefers matching gear, then ready Gold, then matching runes. The planner checks the full cost before spending resources. Payment selection is automatic.
+- Combat previews, hard bot projections and combat resolution share calculations for conditional Might. Ordinary movement between battlefields requires Ganking or a battlefield exception.
+- Manual entries require freeform play for the card text. Buff and XP Tracker are reference markers.
 
-Open **Explore card coverage** from the home page or visit `#coverage`. Filter by type, topic, support level or review result. Expand a row for notes and export the filtered CSV. The Changed filter shows 46 entries with a new support level. Fixed includes corrections that retained the same level.
+## Verified Power costs
 
-Run `npm run audit:cards` for the full coverage.csv and `npm test` for the suite. The audit compares the web catalog with Worker definitions and support classifications for every code. The 271 spell smoke checks exercise casting and resolution. The 49 focused cases check specific outcomes such as hand size, token count, scoring and choices. Entries outside that set retain their earlier classifications. This audit uses the project catalog and tests. Full official rules conformance remains unverified.
+The linked publisher images show the printed symbols. Both catalog copies now include all seven domains. Each card has a matching payment test and a mismatched payment test that checks the game stays unchanged.
 
-## Recommended next milestones
+| Source image | Printing | Power |
+| --- | --- | --- |
+| [Scorched Earth](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/e646f9850571e20eca22e07af5d4dd68813fdd19-744x1039.png) | rad-006-167 | 1 Fury |
+| [Antagonistic Apparatus](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/5be775464c8b897501317c6d32fd60c8b962b5c2-744x1039.png) | rad-009-167 | 1 Fury |
+| [Whirling Twirligig](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/a05ff95e5bb933664e09656973c72f4d39d8e701-744x1039.png) | rad-022-167 | 1 Fury |
+| [Hush](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/b9c1b9441e42639805b715466938ccd26b89892d-744x1039.png) | rad-041-167 | 2 Calm |
+| [Pitiless Stalker](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/fc61b244fb3ed01d61617c3c2633a71424604130-744x1039.png) | rad-104-167 | 1 Chaos |
+| [Protector's Shield](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/97618bc30e9b65a2e5223e6f94db58d7098d30a6-744x1039.png) | rad-123-167 | 1 Order |
+| [Raucous Anthem](https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/0c307d5f4785efc4f0a4c8e486b53735f8cf04aa-744x1039.png) | rad-134-167 | 1 Order |
 
-1. Verify seven Power costs against source data before widening ranked support. The catalog lacks domain information for Scorched Earth (rad-006), Antagonistic Apparatus (rad-009), Whirling Twirligig (rad-022), Hush (rad-041), Pitiless Stalker (rad-104), Protector's Shield (rad-123) and Raucous Anthem (rad-134). Confirm whether each cost is unrestricted or needs a domain, then test payment.
-2. Reach 100 focused outcomes and at least 200 automated printings. Start with combat modifiers, payment and death triggers. Among Partial and Manual entries, text mentions combat on 374 printings, resources on 283 and removal or recovery on 261. These overlapping keyword counts guide prioritization. Each candidate needs a specific test before promotion.
-3. Keep all 271 spell smoke checks and the multiplayer, reconnect, scoring and bot suites passing. Add negative cases for optional choices, unmet costs and timing windows before expanding ranked eligibility.
+## Reproduce the audit
+
+Open **Explore card coverage** or visit `#coverage`. The **Changed** filter shows 120 changes in support level. **Outcome tested** shows the 123 printings reviewed for effects. **Printed costs** shows the seven payment corrections. Hush and Raucous Anthem appear in both test groups. Expand rows for evidence and remaining limitations. The CSV export follows the current filters.
+
+Run `npm run audit:cards` for the full coverage.csv and `npm test` for the suite. The new 149 scenarios include the 123 effect checks, 14 printed payment checks and 12 additional boundary cases. The suite retains the previous 49 focused checks and 271 spell smoke checks. A successful spell cast alone does not establish rules accuracy. Topic tags come from text matches and can overlap.
+
+The counts describe engine coverage. Comprehensive official rules validation remains outstanding. The next priority is consistency between combat and noncombat Might, followed by simultaneous death and token sequencing.

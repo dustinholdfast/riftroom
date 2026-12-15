@@ -14,8 +14,27 @@ const effects: Record<string, object> = {
 
 export function applyEffects<T extends { code: string; fx?: unknown[] }>(cards: T[]): T[] {
   for (const card of cards) {
+    const activation = legendActions[card.code];
+    if (activation) Object.assign(card, { act: activation });
+    if (card.code === 'ogn-024-298')
+      Object.assign(card, {
+        needBf: false,
+        needUnit: true,
+        fx: [
+          { k: 'dmg', n: 4, bf: true },
+          { k: 'draw', n: 1 },
+        ],
+      });
+    if (card.code === 'ogn-134-298') card.fx = [{ k: 'channelOrDraw' }];
+    if (card.code === 'ogn-133-298')
+      Object.assign(card, { needUnit: false, needBf: false, fx: [{ k: 'fieldDamage', n: 1 }] });
+    if (card.code === 'ogn-129-298') card.fx = [{ k: 'readyEntryDraw' }];
     // Explicit corrections take precedence over inferred effects in both clients.
-    if (card.code === 'rad-059-167') card.fx = [{ k: 'dmg', n: 10 }, { k: 'draw', n: 2 }];
+    if (card.code === 'rad-059-167')
+      card.fx = [
+        { k: 'dmg', n: 10 },
+        { k: 'draw', n: 2 },
+      ];
     if (card.code === 'ogn-229-298') card.fx = [{ k: 'kill' }];
     if (card.code === 'ven-051-166') card.fx = [{ k: 'mech' }];
     if (card.code === 'ven-056-166') card.fx = [{ k: 'draw', n: 2 }];
@@ -37,3 +56,12 @@ export function applyEffects<T extends { code: string; fx?: unknown[] }>(cards: 
   }
   return cards;
 }
+
+const legendActions: Record<string, object> = {};
+function activation(codes: string, k: string, energy: number, unitScope?: string) {
+  for (const code of codes.split(' '))
+    legendActions[code] = { energy, exhaust: true, needUnit: !!unitScope, unitScope, fx: [{ k }] };
+}
+activation('ogn-257-298 ogn-304-298 ogn-304-star-298', 'permanentBuff', 1, 'friendly');
+activation('ogn-265-298 ogn-308-298 ogn-308-star-298', 'summonRecruit', 1);
+activation('ogn-267-298 ogn-309-298 ogn-309-star-298', 'giveGanking', 0, 'any');
