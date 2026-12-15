@@ -1,3 +1,4 @@
+import {quick} from './quick';
 // Riftroom Worker: API routes + static assets + WebSocket upgrade to RoomDO.
 import { json, roomCode, getCookie, sha256hex } from './util';
 import { requestCode, verifyCode, me as meHandler, logout, updateName, currentUser, type Env } from './auth';
@@ -24,6 +25,7 @@ export default {
       if (path === '/api/auth/logout' && method === 'POST') return logout(env, request);
       if (path === '/api/auth/name' && method === 'POST') return updateName(env, request);
 
+      if(path.startsWith('/api/play'))return quick(request,env,path);
       // --- rooms ---
       if (path === '/api/rooms' && method === 'GET') {
         if (!await currentUser(env, request)) return json({ error: 'Not signed in.' }, 401);
@@ -61,6 +63,12 @@ export default {
         if (!u) return json({ error: 'Not signed in.' }, 401);
         const code = m[1];
         const id = env.ROOM.idFromName(code);
+        const pair=await env.DB.prepare('SELECT mode,a,b,ua.display_name na,ub.display_name nb FROM pairings JOIN users ua ON a=ua.id JOIN users ub ON b=ub.id WHERE code=?').bind(code).first<{mode:string;a:string;b:string;na:string;nb:string}>();
+        if(pair){
+          if(u.id!==pair.a&&u.id!==pair.b)return json({error:'Reserved seats.'},403);
+          const params=new URLSearchParams({...pair,code,userId:u.id});
+          return env.ROOM.get(id).fetch('https://room/paired?'+params,request);
+        }
         const deckParam = url.searchParams.get('deck') || '[]';
         const wsUrl = `https://room/?userId=${encodeURIComponent(u.id)}&name=${encodeURIComponent(url.searchParams.get('name') || u.display_name || 'Player')}&deck=${encodeURIComponent(deckParam)}`;
         return env.ROOM.get(id).fetch(wsUrl, request);

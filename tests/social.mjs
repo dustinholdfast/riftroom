@@ -100,6 +100,45 @@ try {
   const host = await login('Host'),
     guest = await login('Guest'),
     viewer = await login('Viewer');
+  const queue=async (cookie,mode)=>(await api('play',cookie,{mode})).json();
+  assert.equal((await api('play','',{mode:'casual'})).status,401);
+  assert.equal((await queue(host,'ranked')).waiting,true);
+  assert.equal((await queue(viewer,'casual')).waiting,true);
+  const pair=await queue(guest,'ranked');
+  assert(pair.code);
+  assert.equal((await queue(host,'ranked')).code,pair.code);
+  assert.equal(await connect(pair.code,viewer,'Viewer'),403);
+  const [one,two]=await Promise.all([connect(pair.code,host,'Host'),connect(pair.code,guest,'Guest')]);
+  await wait(200);
+  const first=one.messages.find(m=>m.type==='state');
+  assert.equal(first.state.mode,'ranked');
+  assert.equal(first.game.status,'setup');
+  for(const seat of [one,two]){
+    const own=Object.values(seat.messages.find(m=>m.type==='state').game.players).find(p=>p.mainDeck[0]);
+    const shen=own.mainDeck.find(c=>c.name==='Shen');
+    seat.ws.send(JSON.stringify({type:'game_champion',code:shen.code}));
+    seat.ws.send(JSON.stringify({type:'game_ready'}));
+  }
+  await wait(300);
+  assert.equal(two.messages.filter(m=>m.type==='game').at(-1).game.status,'playing');
+  one.ws.close(1000);
+  const renewed=await connect(pair.code,host,'Host');
+  await wait(130);
+  assert.equal(renewed.messages.find(m=>m.type==='state').game.status,'playing');
+  renewed.ws.send(JSON.stringify({type:'concede'}));
+  await wait(150);
+  two.ws.send(JSON.stringify({type:'concede'}));
+  await wait(150);
+  const profile=await (await api('play',guest)).json();
+  assert.equal(profile.stats.points,1016);
+  assert.equal(profile.stats.games,1);
+  assert.equal(profile.leaders[0].points,1016);
+  assert.equal((await api('play/'+pair.code,viewer)).status,404);
+  const replay=await (await api('play/'+pair.code,host)).json();
+  assert.equal(replay.at(-1).status,'gameover');
+  assert(!JSON.stringify(replay).includes('mainDeck'));
+  assert.equal((await queue(host,'casual')).code,(await queue(viewer,'casual')).code);
+  console.log('PASS: mode separation, two seats, reconnect, result, ratings and private turns');
   const rooms = async () => (await (await api('rooms', viewer)).json()).rooms;
   assert.equal((await api('rooms')).status, 401);
   const priv = await (await api('rooms', host, { name: 'Host' })).json();

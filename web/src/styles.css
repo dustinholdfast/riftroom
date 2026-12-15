@@ -299,3 +299,11 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; padding: 20px; c
   .pointwheel { animation:pw-pop .35s ease-out; }
   @keyframes pw-pop { from { transform:scale(.92); } to { transform:scale(1); } }
 }
+.preview-notice { text-align:center; color:var(--accent-2); background:#123036; padding:7px 12px; font-size:13px; }
+.play-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px; }
+.play-actions .tour-link, .play-actions button { display:inline-flex; align-items:center; justify-content:center; min-height:46px; margin:0; }
+@media(max-width:600px){
+  .play-actions { display:grid; grid-template-columns:1fr; }
+  .hero { padding-top:32px; }
+  .hero h1 { font-size:32px; }
+}

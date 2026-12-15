@@ -44,3 +44,13 @@ CREATE TABLE IF NOT EXISTS public_rooms (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_public_expiry ON public_rooms(expires_at);
+
+CREATE TABLE IF NOT EXISTS waiting (
+  uid TEXT PRIMARY KEY, mode TEXT NOT NULL, since INTEGER NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pairings (
+  code TEXT PRIMARY KEY, mode TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL,
+  created INTEGER NOT NULL, winner TEXT, finished INTEGER
+);
+CREATE INDEX IF NOT EXISTS pairs_a ON pairings(a,created);
+CREATE INDEX IF NOT EXISTS pairs_b ON pairings(b,created);

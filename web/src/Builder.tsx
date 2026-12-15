@@ -68,6 +68,10 @@ export function Builder({
   const total = cards.reduce((n, c) => n + c.count, 0);
   const curve = Array<number>(8).fill(0);
   const domains = new Map<string, number>();
+  const counts = labels.map(label=>cards.reduce((n,row)=>{
+    const c=byCode.get(row.code);
+    return n+((c?support(c):'Unsupported')===label?row.count:0);
+  },0));
   const issues=checkDeck(cards,byCode);
   const groups = ['Main deck','Runes','Legend','Battlefields','Other'].map(title=>({title,items:[] as DeckCard[],count:0}));
   let main = 0;
@@ -272,6 +276,15 @@ export function Builder({
               </span>
             ))}
           </div>
+          {total>0&&<details>
+            <summary>Rules coverage · {Math.round(counts[0]*100/total)}% automated</summary>
+            <progress value={counts[0]} max={total}/>
+            <p>{labels.map((l,i)=>l+' '+counts[i]).join(' · ')} (all copies)</p>
+            {cards.map(row=>{
+              const c=byCode.get(row.code);
+              return c&&support(c)==='Automated'?null:<p key={row.code}>{row.count} × {row.name} — {c?supportNote(c):'Unknown card'}</p>
+            })}
+          </details>}
           <details>
             <summary>Standard checks · {issues.length ? issues.length+' to review' : 'Passed'}</summary>
             {issues.map(issue=><p key={issue}>{issue}</p>)}

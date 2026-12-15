@@ -15,7 +15,7 @@ import {TableTools, type ToolState, History} from './TableTools';
 interface CardInstance { iid: string; code: string; name: string; imageUrl?: string; faceDown?: boolean }
 interface Zone { cards: CardInstance[] }
 interface PlayerState { id: string; name: string; online: boolean; isBot?: boolean; botLevel?: string; deck: Zone; hand: Zone; battlefield: Zone; trash: Zone; resources: Zone; legend: Zone }
-interface RoomState { publicRoom?:boolean; code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
+interface RoomState { mode?:string; publicRoom?:boolean; code: string; createdAt: number; hostId: string; players: Record<string, PlayerState>; spectators: { id: string; name: string }[]; log: { t: number; text: string }[]; chat: { t: number; from: string; text: string }[] }
 type ZoneName = 'deck' | 'hand' | 'battlefield' | 'trash' | 'resources' | 'legend';
 const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 'legend'];
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
@@ -171,17 +171,17 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         <div className="row">
           <h2 style={{ margin: 0 }}>Room</h2>
           <span className="roomcode">{code}</span>
-          <span className="badge">{state.publicRoom?'Public 1v1':'Private'}</span>
-          <button onClick={async()=>{
+          <span className="badge">{state.mode||(state.publicRoom?'Public 1v1':'Private')}</span>
+          {state.mode ? game?.status==='gameover'?<a href="#lobby">View results</a>:<button onClick={()=>{if(confirm('Concede this match? This counts as a loss.'))send({type:'concede'})}}>Concede</button>:<button onClick={async()=>{
             try{await navigator.clipboard.writeText(link);setInvite('Copied');setTimeout(()=>setInvite(''),2500)}
             catch{setInvite(link)}
-          }}>Copy invite link</button>
+          }}>Copy invite link</button>}
           <span role="status">{invite}</span>
           <span className="badge">{connected ? '● connected' : '○ reconnecting…'}</span>
         </div>
         <div className="row">
-          {!game && (!state.publicRoom || state.hostId===user.id) && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
-          {!state.publicRoom && (!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
+          {!state.mode && !game && (!state.publicRoom || state.hostId===user.id) && <button className="primary" onClick={() => send({ type: 'game_start' })}>Start game</button>}
+          {!state.mode && !state.publicRoom && (!game || game.status !== 'playing') && !others.some((p) => p.isBot) && (
             <span className="row" style={{ gap: 6 }}>
               <select className="input" style={{ width: 120, padding: '6px 8px' }} value={botLevel} onChange={(e) => setBotLevel(e.target.value as 'easy' | 'normal' | 'hard')}>
                 <option value="easy">Easy bot</option>
@@ -191,12 +191,12 @@ export function RoomView({ code, user }: { code: string; user: User }) {
               <button className="primary" onClick={() => send({ type: 'game_add_bot', level: botLevel })}>⚔ Play vs bot</button>
             </span>
           )}
-          {game && (!state.publicRoom || (game.status==='gameover' && state.hostId===user.id)) && <button disabled={game.status==='gameover' && Object.keys(game.players).some(id=>!state.players[id]?.isBot && !tools.ready.includes(id))} onClick={() => send({ type: 'game_start' })}>{game.status==='gameover'?'Rematch':'Restart game'}</button>}
+          {!state.mode && game && (!state.publicRoom || (game.status==='gameover' && state.hostId===user.id)) && <button disabled={game.status==='gameover' && Object.keys(game.players).some(id=>!state.players[id]?.isBot && !tools.ready.includes(id))} onClick={() => send({ type: 'game_start' })}>{game.status==='gameover'?'Rematch':'Restart game'}</button>}
           {game&&<><button aria-expanded={!wide} onClick={()=>setWide(!wide)}>{wide?'Show chat & log':'Hide chat & log'}</button>{settings.controls}</>}
         </div>
       </div>
       <div className="row">{others.map(p=><span key={p.id} className="badge">{p.name} · {p.online?'Online':'Away'}</span>)}</div>
-      <TableTools tools={tools} uid={user.id} players={state.players} send={send} inspect={inspect} toggle={()=>setInspect(!inspect)} />
+      {!state.mode&&<TableTools tools={tools} uid={user.id} players={state.players} send={send} inspect={inspect} toggle={()=>setInspect(!inspect)} />}
       {error && <div className="error" style={{ marginBottom: 8 }}>{error}</div>}
 
       {game ? (
@@ -450,7 +450,7 @@ function PlayerHalf({ p, defs, userId, send, isMyTurn, me, bfNames, dragProps, o
   );
 }
 
-function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx?:AudioContext;game: GameState; userId: string; send: (m: object) => void }) {
+export function GameView({ game, userId, send, still, ctx }: { still:boolean;ctx?:AudioContext;game: GameState; userId: string; send: (m: object) => void }) {
   const [defs, setDefs] = useState<Defs>({});
   const [targeting, setTargeting] = useState<{ iid: string; spellCode: string; forLegend?: boolean; stageIdx: number; collected: Record<string, string | number> } | null>(null);
   const [dragging, setDragging] = useState<{ kind: 'move' | 'play'; iid: string } | null>(null);
@@ -918,6 +918,8 @@ function PlayerPanel({ p, isMe, send }: { p: PlayerState; isMe?: boolean; send: 
 function ZoneBox({ zone, cards, isMe, send }: { zone: ZoneName; cards: CardInstance[]; isMe?: boolean; send: (m: object) => void }) {
   const [collapsed, setCollapsed] = useState(zone === 'deck' || zone === 'resources' || zone === 'legend');
   const visible = collapsed ? cards.slice(0, 6) : cards;
+  const [picked,pick]=useState('');
+  const current=cards.find(c=>c.iid===picked);
   const flipTimer=useRef<number>();
   useEffect(()=>()=>clearTimeout(flipTimer.current),[]);
   return (
@@ -935,10 +937,20 @@ function ZoneBox({ zone, cards, isMe, send }: { zone: ZoneName; cards: CardInsta
         {ZONE_LABELS[zone]} <span className="count">({cards.length})</span>
         <button style={{ float: 'right', padding: '0 8px', fontSize: 11 }} onClick={() => setCollapsed(!collapsed)}>{collapsed ? 'show' : 'hide'}</button>
       </h4>
+      {isMe&&current&&<div className="row" style={{marginBottom:10}}>
+        <button onClick={()=>{send({type:'toggle_facedown',zone,iid:picked});pick('')}}>Flip</button>
+        <select aria-label="Move selected card" style={{width:'auto'}} value="" onChange={e=>{
+          if(e.target.value)send({type:'move_card',iid:picked,from:zone,to:e.target.value});
+          pick('');
+        }}><option value="">Move to…</option>{ZONES.filter(z=>z!==zone).map(z=><option key={z} value={z}>{ZONE_LABELS[z]}</option>)}</select>
+        <button onClick={()=>pick('')}>Cancel</button>
+      </div>}
       <div className="cards">
         {visible.map((c) => (
           <img
-            key={c.iid} tabIndex={c.faceDown?undefined:0} data-card={c.faceDown?undefined:c.code}
+            key={c.iid} tabIndex={isMe||!c.faceDown?0:undefined}
+            style={picked===c.iid?{outline:'3px solid var(--accent)'}:undefined}
+            onKeyDown={e=>{if(isMe&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pick(c.iid)}}} data-card={c.faceDown?undefined:c.code}
             draggable={!!isMe}
             onDragStart={e=>e.dataTransfer.setData('application/x-riftroom',zone+':'+c.iid)}
             className={`cardimg ${zone !== 'battlefield' ? 'small' : ''} ${c.faceDown ? 'facedown' : ''}`}
@@ -947,11 +959,12 @@ function ZoneBox({ zone, cards, isMe, send }: { zone: ZoneName; cards: CardInsta
             alt={c.faceDown?'Face down':c.name}
             onClick={() => {
               if(!isMe)return;
+              if(matchMedia('(pointer: coarse)').matches){pick(c.iid);return}
               clearTimeout(flipTimer.current);
               flipTimer.current=window.setTimeout(()=>send({type:'toggle_facedown',zone,iid:c.iid}),280);
             }}
             onDoubleClick={() => {
-              if(!isMe || zone==='deck' || zone==='battlefield')return;
+              if(matchMedia('(pointer: coarse)').matches||!isMe || zone==='deck' || zone==='battlefield')return;
               clearTimeout(flipTimer.current);
               send({type:'move_card',iid:c.iid,from:zone,to:'battlefield'});
             }}

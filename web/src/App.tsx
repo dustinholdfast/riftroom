@@ -6,12 +6,14 @@ import { RoomView } from './room';
 
 import { Tour } from './Tour';
 
-type Route = { page: 'demo' } | { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
+const Practice=React.lazy(()=>import('./Practice'));
+type Route = {page:'practice'} | { page: 'demo' } | { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
   const m = h.match(/^room\/([A-Z2-9]{6})$/);
   if (m) return { page: 'room', code: m[1] };
+  if(h==='practice')return {page:'practice'};
   if (h === 'demo') return { page: 'demo' };
   if (h === 'lobby') return { page: 'lobby' };
   return { page: 'home' };
@@ -43,6 +45,7 @@ export function App() {
 
   return (
     <>
+      {import.meta.env.MODE==='sandbox'&&<div className="preview-notice">Private preview · Temporary accounts and match results · No email sent</div>}
       <header className="topbar">
         <a className="brand" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>
           Rift<span>room</span>
@@ -59,7 +62,8 @@ export function App() {
         </nav>
       </header>
 
-      {route.page === 'demo' && <Tour signedIn={!!user} onFinish={() => go('lobby')} />}
+      {route.page==='practice'&&<React.Suspense fallback={<p className="wrap">Preparing practice…</p>}><Practice/></React.Suspense>}
+      {route.page === 'demo'  && <Tour signedIn={!!user} onFinish={() => go('lobby')} />}
       {route.page === 'home' && <Home user={user} onEnter={() => go('lobby')} />}
       {route.page === 'lobby' && (loading ? <p className="wrap">Loading…</p> : !user
         ? <SignIn onSignedIn={(u) => { setUser(u); go('lobby'); }} error={signError} setError={setSignError} />
@@ -82,16 +86,16 @@ function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
       <section className="hero">
         <h1>Play Riftbound online, together.</h1>
         <p>
-          Riftroom is an unofficial fan-made Riftbound simulator. Create a room code, paste or import a deck,
-          and play tabletop-style matches in your browser — with manual board controls built for remote play.
+          Riftroom is an unofficial fan-made Riftbound simulator. Practice against a bot without signing in,
+          or sign in for casual matches, ranked play and private tables.
         </p>
-        <a className="tour-link" href="#demo">Try demo</a>
-        <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play'}</button>
+        <div className="play-actions"><a className="tour-link" href="#demo">Learn the controls</a> <a className="tour-link" href="#practice">Practice vs bot</a>
+        <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play online'}</button></div>
         <div className="features wrap">
-          <div className="feature"><h3>Room codes</h3><p>Share a six-character code. Anyone with it can join your table.</p></div>
-          <div className="feature"><h3>Deck import</h3><p>Paste a decklist — cards are matched against the full Riftbound database.</p></div>
-          <div className="feature"><h3>Manual board controls</h3><p>Draw, move, flip, shuffle, mulligan and roll — tabletop-style play.</p></div>
-          <div className="feature"><h3>Live presence</h3><p>See your opponent’s moves as they happen.</p></div>
+          <div className="feature"><h3>Quick Play</h3><p>Find a casual or ranked opponent. Both players start with the same Shen deck.</p></div>
+          <div className="feature"><h3>Deck builder</h3><p>Import a list and see which cards need manual play before you start.</p></div>
+          <div className="feature"><h3>Private tables</h3><p>Share a six-character code with a signed-in friend to play your own decks.</p></div>
+          <div className="feature"><h3>Match history</h3><p>Resume a Quick Play match or review the board at the end of each turn.</p></div>
         </div>
       </section>
     </div>
@@ -109,10 +113,10 @@ function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void
   async function requestCode() {
     setBusy(true); setError('');
     try {
-      const d = (await api.requestCode(email)) as { sent: boolean };
+      const d = (await api.requestCode(email)) as { sent: boolean; previewCode?:string };
       setCodeSent(true);
       if (d.sent) setCode('');
-      setNotice(d.sent ? 'Check your inbox. The code expires in 10 minutes.' : 'Use the latest email or wait 45 seconds before resending.');
+      setNotice(import.meta.env.MODE==='sandbox' && d.previewCode?'Preview code · '+d.previewCode : d.sent ? 'Check your inbox. The code expires in 10 minutes.' : 'Use the latest email or wait 45 seconds before resending.');
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   }
@@ -130,7 +134,7 @@ function SignIn({ onSignedIn, error, setError }: { onSignedIn: (u: User) => void
     <div className="wrap" style={{ maxWidth: 420, paddingTop: 48 }}>
       <div className="card">
         <h2>Sign in</h2>
-        <p className="note">Email code sign-in — no password.</p>
+        <p className="note">{import.meta.env.MODE==='sandbox'?'Preview only · Use player@example.test or another @example.test address. Your code will appear here.':'Email code sign-in — no password.'}</p>
         <label className="fld">Email
           <input type="email" disabled={busy} autoComplete="email" value={email} onChange={(e) => {setEmail(e.target.value);setCodeSent(false);setCode('');setError('')}} placeholder="you@example.com" />
         </label>

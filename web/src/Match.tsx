@@ -85,7 +85,7 @@ export function Result({ game, userId }: Props) {
           <Track key={p.userId} player={p} active={p === winner} me={p.userId === userId} />
         ))}
       </div>
-      <p>Confirm your deck above to play again.</p>
+      <p>Match complete. Review the action log below.</p>
       <details>
         <summary>Match history</summary>
         <div className="chatlog">

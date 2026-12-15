@@ -39,6 +39,7 @@ export interface PlayerState {
 }
 
 export interface RoomState {
+  mode?:string;
   publicRoom?: boolean;
   code: string;
   createdAt: number;
@@ -126,6 +127,21 @@ export class RoomDO implements DurableObject {
     }
     return this.state as RoomState;
   }
+  private async checkpoint() {
+    const g=this.game,s=this.state;
+    if(!s?.mode||!g)return;
+    // Public board summaries only. Never store hands, choices or chat in a replay.
+    const frame={turn:g.turn,active:g.players[g.activePlayer]?.name,status:g.status,
+      players:Object.values(g.players).map(p=>({name:p.name,score:p.score,base:p.base.map(c=>c.name)})),
+      fields:g.battlefields.map(f=>({name:f.name,units:f.units.map(u=>g.players[u.ownerId]?.name+' · '+u.name)}))};
+    const key='turn:'+String(g.turn).padStart(6,'0');
+    await this.storage.put({[key]:frame,game:g});
+    if(g.status==='gameover'&&g.winnerId){
+      await this.env.DB.prepare('UPDATE pairings SET winner=?,finished=? WHERE code=? AND winner IS NULL')
+        .bind(g.winnerId,Date.now(),s.code).run();
+    }
+  }
+
   private async save(): Promise<void> {
     if (this.state) await this.storage.put('state', this.state);
     if (this.game) await this.storage.put('game', this.game);
@@ -172,6 +188,27 @@ export class RoomDO implements DurableObject {
     // Cap deck at 200 card instances to keep snapshots light.
     deckCards = deckCards.slice(0, 200);
 
+    if(url.pathname==='/replay'){
+      const turns=await this.storage.list({prefix:'turn:'});
+      return Response.json([...turns.values()],{headers:{'cache-control':'no-store'}});
+    }
+    if(url.pathname==='/paired'){
+      await this.ctx.blockConcurrencyWhile(async()=>{
+        await this.load();
+        if(this.game)return;
+        const q=url.searchParams;
+        const seats=['a','b'].map(k=>({userId:q.get(k)!,name:q.get('n'+k)||'Player'}));
+        for(const seat of seats){
+          const deck=botDeckCards('normal');
+          const room=await this.ensureRoom(seat.userId,seat.name);
+          room.mode=q.get('mode')!;
+          room.code=q.get('code')!;
+          this.decks.set(seat.userId,deck);
+        }
+        this.startGame(seats);
+        await this.save();
+      });
+    }
     const existing = await this.load();
     if (url.pathname === '/watch') {
       if (!existing?.publicRoom || !this.isOnline(existing.hostId)) {
@@ -199,6 +236,7 @@ export class RoomDO implements DurableObject {
     }
     if (deckCards.length && (!this.game || !this.decks.has(userId))) this.decks.set(userId, deckCards);
     await this.save();
+    await this.checkpoint();
 
     // Plain (non-upgrade) request: used to force-create the room; return snapshot.
     if (!isUpgrade) {
@@ -305,6 +343,21 @@ export class RoomDO implements DurableObject {
     if (!s) return;
     const me = s.players[userId];
     if (!me) return;
+    if(s.mode){
+      if(msg.type==='concede' && this.game && this.game.status!=='gameover'){
+        const opponent=Object.keys(this.game.players).find(id=>id!==userId)!;
+        this.game.status='gameover';
+        this.game.winnerId=opponent;
+        this.game.log.push({t:Date.now(),text:me.name+' conceded.'});
+        await this.checkpoint();
+        this.broadcastGame();
+        return;
+      }
+      if(!['chat_send','ping','game_champion','game_mulligan','game_ready','game_play','game_move','game_pass','game_end_turn','game_decide','game_legend_ability'].includes(msg.type)
+        || this.game?.status==='gameover')return;
+      if(msg.type==='game_ready'&&!this.game?.players[userId].championZone.length)
+        return this.replyErr(ws,'Select a champion first.');
+    }
     if (msg.type === 'undo') {
       const point = this.undo;
       if (!point || point.id !== msg.id) return this.replyErr(ws,'This action is no longer available.');
@@ -370,7 +423,7 @@ export class RoomDO implements DurableObject {
     if (this.game && freeform.includes(msg.type)) return;
     if (this.undo?.requested && isMove) return this.replyErr(ws,'Resolve the undo request first.');
     const humans = Object.values(s.players);
-    const canUndo = isMove && humans.length===2 && humans.every(p=>!p.isBot && this.isOnline(p.id))
+    const canUndo = !s.mode && isMove && humans.length===2 && humans.every(p=>!p.isBot && this.isOnline(p.id))
       && (freeform.includes(msg.type) || (this.game?.status==='playing' && ['game_play','game_move','game_legend_ability','game_pass','game_end_turn'].includes(msg.type)));
     const before: RestorePoint | undefined = canUndo ? {
       id:crypto.randomUUID(),actor:userId,action:msg.type.replace(/^game_/,'').replaceAll('_',' '),
@@ -585,6 +638,7 @@ export class RoomDO implements DurableObject {
       this.syncTools();
     }
     await this.save();
+    if(isMove)await this.checkpoint();
   }
 
   private socketsMapUsernames(): { userId: string; name: string }[] {
