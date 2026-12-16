@@ -39,3 +39,41 @@
 .directory .row button.primary { width:auto; }
 .directory summary { cursor:pointer; color:var(--accent-2); padding:12px 0; }
 .lobby .launch select { margin-top:6px; min-height:44px; }
+
+.lobby .deck-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.lobby .delete-deck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: #ffb0a5;
+  background: transparent;
+}
+.lobby .delete-deck:hover:enabled { background:#391e27; border-color:#e87a74; }
+.lobby .delete-dialog {
+  width: min(410px, 92vw);
+  border: 1px solid #46596f;
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--panel);
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.lobby .delete-dialog::backdrop { background:#020913cc; }
+.lobby .delete-dialog .row { justify-content:flex-end; margin-top:22px; }
+.lobby .confirm-delete { background:#ff998c; color:#240c0b; font-weight:700; }
+.lobby .confirm-delete:hover { background:#ffb4a9; border-color:#ffb4a9; }
+.lobby .library p[role=alert] { color:#ffac9e; }
+.lobby .library p[role=status] { color:var(--accent-2); }
+@media (max-width: 920px) {
+  .lobby .delete-deck { flex-direction:column; gap:3px; padding:8px; font-size:12px; }
+  .lobby .deck-entry .choice { grid-template-columns:44px minmax(0,1fr); gap:6px 10px; }
+  .lobby .deck-entry .cover { grid-row:span 2; height:62px; }
+  .lobby .deck-entry .pick { grid-column:2; font-size:12px; }
+}

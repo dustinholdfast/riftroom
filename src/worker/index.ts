@@ -83,6 +83,16 @@ export default {
       }
 
       // --- decks ---
+      const deckPath = path.match(/^\/api\/decks\/([a-zA-Z0-9_-]+)$/);
+      if (deckPath && method === 'DELETE') {
+        const u = await currentUser(env, request);
+        if (!u) return json({ error: 'Not signed in.' }, 401);
+        // Match snapshots are independent of the saved deck.
+        const result = await env.DB.prepare('DELETE FROM decks WHERE id = ? AND user_id = ?')
+          .bind(deckPath[1], u.id).run();
+        if (!result.meta.changes) return json({ error: 'Deck not found. Refresh your deck list.' }, 404);
+        return json({ ok: true });
+      }
       if (path === '/api/decks' && method === 'GET') {
         const u = await currentUser(env, request);
         if (!u) return json({ error: 'Not signed in.' }, 401);

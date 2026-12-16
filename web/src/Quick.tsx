@@ -65,8 +65,11 @@ function Replay({ code }: { code: string }) {
     </section>
   );
 }
-export function Quick({ uid, join, decks }: { decks: Deck[]; uid: string; join: (code: string) => void }) {
+export function Quick({ uid, join, decks, onQueuedDeck }: { onQueuedDeck: (id: string) => void; decks: Deck[]; uid: string; join: (code: string) => void }) {
   const [deckId, setDeckId] = useState('');
+  useEffect(() => {
+    if (deckId && deckId !== 'reactions' && !decks.some(d => d.id === deckId)) setDeckId('');
+  }, [deckId, decks]);
   const [profile, setProfile] = useState<Profile>();
   const [mode, setMode] = useState('');
   const [elapsed, setElapsed] = useState(0);
@@ -80,6 +83,7 @@ export function Quick({ uid, join, decks }: { decks: Deck[]; uid: string; join: 
   }, []);
   useEffect(() => {
     if (!mode) return;
+    onQueuedDeck(deckId);
     let stopped = false,
       timer: number;
     const start = Date.now();
@@ -103,6 +107,7 @@ export function Quick({ uid, join, decks }: { decks: Deck[]; uid: string; join: 
     poll();
     return () => {
       stopped = true;
+      onQueuedDeck('');
       clearInterval(clock);
       clearTimeout(timer);
       fetch('/api/play', { method: 'DELETE', keepalive: true }).catch(() => {});

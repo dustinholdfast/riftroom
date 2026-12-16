@@ -1,6 +1,6 @@
 import {markedChampion} from '../../src/validation';
 import {Quick} from './Quick';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './lobby.css';
 import type { User, Deck, DeckCard } from './api';
 import { api } from './api';
@@ -51,6 +51,11 @@ export function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard
 }
 
 export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [removing, setRemoving] = useState<Deck | null>(null);
+  const [queuedDeck, setQueuedDeck] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<Deck | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [deckText, setDeckText] = useState('');
@@ -91,9 +96,37 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
   const code = joinCode.trim().replace(/^https?:\/\/[^#]+#room\//i, '').toUpperCase();
   const valid = /^[A-Z2-9]{6}$/.test(code);
 
-  function choose(id: string) {
+  useEffect(() => {
+    if (removing) dialog.current?.showModal();
+  }, [removing]);
+
+  async function deleteDeck() {
+    if (!removing || busy || removing.id === queuedDeck) return;
+    setBusy(true);
+    setDeleteError('');
+    try {
+      await api.deleteDeck(removing.id);
+      const remaining = decks.filter(d => d.id !== removing.id);
+      setDecks(remaining);
+      if (active.id === removing.id) choose(remaining[0]?.id ?? null);
+      setNotice('Deleted “' + removing.name + '”.');
+      dialog.current?.close();
+      setRemoving(null);
+      requestAnimationFrame(() => document.getElementById('deck-heading')?.focus());
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function choose(id: string | null) {
+    setNotice('');
     setSelectedDeckId(id);
-    try { localStorage.setItem('riftroom_selected_deck', id); } catch {}
+    try {
+      if (id) localStorage.setItem('riftroom_selected_deck', id);
+      else localStorage.removeItem('riftroom_selected_deck');
+    } catch {}
   }
 
   async function importDeck() {
@@ -137,15 +170,29 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
 
   return <main className="wrap lobby">
     <div className="line"><h1>Match lobby</h1><a href="#demo">Try demo</a></div>
-    <Quick decks={decks} uid={user.id} join={onEnterRoom}/>
+    <Quick onQueuedDeck={setQueuedDeck} decks={decks} uid={user.id} join={onEnterRoom}/>
     <div className="setup">
       <section className="library">
         <div className="line">
-          <h2>Your decks</h2>
+          <h2 id="deck-heading" tabIndex={-1}>Your decks</h2>
           <button disabled={locked} aria-expanded={editing} onClick={() => setEditing(!editing)}>
             {editing ? 'Close import' : '+ Import deck'}
           </button>
         </div>
+        {notice && <p role="status">{notice}</p>}
+        <dialog ref={dialog} className="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-details"
+          onCancel={e => { if (busy) e.preventDefault(); else setRemoving(null); }}>
+          <h2 id="delete-title">Delete “{removing?.name}”?</h2>
+          <p id="delete-details">This permanently removes the saved deck. Matches already started keep their cards.</p>
+          {removing && active?.id === removing.id && <p>{decks.length > 1
+            ? '“' + decks.find(d => d.id !== removing.id)?.name + '” will become your active deck.'
+            : 'You will have no saved decks.'}</p>}
+          {deleteError && <p role="alert">{deleteError}</p>}
+          <div className="row">
+            <button disabled={busy} onClick={() => { dialog.current?.close(); setRemoving(null); }}>Cancel</button>
+            <button className="confirm-delete" disabled={busy} onClick={deleteDeck}>{busy ? 'Deleting…' : 'Delete deck'}</button>
+          </div>
+        </dialog>
         {!editing && <div className="row" style={{marginTop:12}}>
           <button className="primary" disabled={locked} onClick={() => setDraft({id:'', name:'', cards:[]})}>+ Build a deck</button>
           {active && <button disabled={locked} onClick={() => setDraft(active)}>Edit active deck</button>}
@@ -163,12 +210,23 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
             const chosen = active.id === d.id;
             const preferred=d.cards.find(c=>c.preferred);
             const image = preferred?.imageUrl||d.cards.find(c => c.imageUrl)?.imageUrl;
-            return <button className="choice" disabled={busy} key={d.id} aria-pressed={chosen} onClick={() => choose(d.id)}>
+            return <div key={d.id} className="deck-entry">
+              <button className="choice" disabled={busy} aria-pressed={chosen} onClick={() => choose(d.id)}>
               <span className="cover">{image ? <img src={image} alt="" loading="lazy" onError={e => e.currentTarget.hidden = true} /> : '◇'}</span>
               <span><strong>{d.name}</strong><small>{d.cards.reduce((sum,c) => sum+c.count,0)} cards</small>
                 <small>{preferred?'Preferred · '+(preferred.fullName||preferred.name):d.cards.slice(0,3).map(c => c.name).join(' · ')}</small></span>
               <span className="pick">{chosen ? '✓ Active' : 'Select'}</span>
-            </button>;
+              </button>
+              <button className="delete-deck" disabled={locked || queuedDeck === d.id}
+                aria-label={'Delete ' + d.name}
+                title={queuedDeck === d.id ? 'Cancel your search before deleting this deck' : 'Delete this deck'}
+                onClick={() => { setNotice(''); setDeleteError(''); setRemoving(d); }}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+                </svg>
+                {queuedDeck === d.id ? 'Queued' : 'Delete'}
+              </button>
+            </div>;
           })}</div>}
         <Directory locked={locked} join={enter} userId={user.id} />
       </section>

@@ -120,7 +120,17 @@ try {
   assert.equal((await api('play','',{mode:'casual'})).status,401);
   assert.equal((await queue(host,'ranked')).waiting,true);
   assert.equal((await (await api('play',viewer,{mode:'casual',deckId:saved.deck.id})).json()).waiting,true);
-  await db.prepare('UPDATE decks SET cards_json=? WHERE id=?').bind('[]',saved.deck.id).run();
+  const remove = cookie => mf.dispatchFetch('https://local.test/api/decks/'+saved.deck.id,
+    {method:'DELETE',headers:{cookie}});
+  assert.equal((await remove('')).status,401);
+  assert.equal((await remove(host)).status,404);
+  const copy=await (await api('decks',viewer,{name:'Training',cards:rows})).json();
+  assert.equal((await remove(viewer)).status,200);
+  assert.equal((await remove(viewer)).status,404);
+  const left=await (await api('decks',viewer)).json();
+  assert.deepEqual(left.decks.map(d=>d.id),[copy.deck.id]);
+  console.log('PASS: deck deletion requires ownership and preserves other decks with the same name');
+  // Matchmaking below uses the saved snapshot even after the original is gone.
   const pair=await queue(guest,'ranked');
   assert(pair.code);
   assert.equal((await queue(host,'ranked')).code,pair.code);
