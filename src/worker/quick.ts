@@ -1,3 +1,4 @@
+import { readSavedDeck } from './savedDeck';
 import { validateList } from './lineup';
 import { json, roomCode } from './util';
 import { currentUser, type Env } from './auth';
@@ -70,7 +71,7 @@ export async function quick(req: Request, env: Env, path: string) {
       cards_json: string;
     }>();
     if (!row) return json({ error: 'Deck unavailable.' }, 404);
-    const list = JSON.parse(row.cards_json);
+    const list = readSavedDeck(row.cards_json).cards;
     const issue = validateList(list, mode === 'ranked');
     if (issue) return json({ error: issue }, 400);
     snapshot = JSON.stringify(

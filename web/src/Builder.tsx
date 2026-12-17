@@ -1,3 +1,4 @@
+import {copies, exportDecklist} from './decklist';
 import { support, labels, supportNote } from '../../src/support';
 import { useInspection } from './Inspection';
 import React, { useEffect, useState } from 'react';
@@ -137,9 +138,7 @@ export function Builder({
     if (c.energy != null) curve[Math.min(c.energy, 7)] += card.count;
     for (const d of c.domains) domains.set(d, (domains.get(d) || 0) + card.count);
   }
-  const raw =
-    (preference ? '# Preferred Champion ' + preference + '\n' : '') +
-    cards.map((c) => c.count + ' ' + label(c) + ' (' + c.code + ')').join('\n');
+  const raw = exportDecklist(cards, preference, initial.sideboard);
   function change(code: string, delta: number) {
     if (busy) return;
     const c = byCode.get(code);
@@ -180,7 +179,7 @@ export function Builder({
     fail('');
     try {
       const title = copy ? name.trim().slice(0, 53) + ' (copy)' : name.trim();
-      const result = await api.saveDeck(title, cards, raw, copy ? undefined : initial.id || undefined);
+      const result = await api.saveDeck(title, cards, raw, copy ? undefined : initial.id || undefined, initial.sideboard);
       saved(result.deck);
     } catch (e) {
       fail((e as Error).message);
@@ -548,6 +547,10 @@ export function Builder({
               </React.Fragment>
             ))}
           </div>
+          {!!initial.sideboard?.length && <details>
+            <summary>Sideboard ({copies(initial.sideboard)})</summary>
+            {initial.sideboard.map(c=><p key={c.code}>{c.count} × {label(c)}</p>)}
+          </details>}
           {cards.length > 200 && <p>Reduce to 200 distinct cards to save.</p>}
           {cards.some((c) => c.count > 99) && <p>Reduce each printing to 99 copies or fewer.</p>}
           {error && <p role="alert">{error}</p>}

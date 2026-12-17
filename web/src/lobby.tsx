@@ -1,8 +1,9 @@
-import {markedChampion} from '../../src/validation';
+import {copies,parseDecklist} from './decklist';
+export {parseDecklist} from './decklist';
 import {Quick} from './Quick';
 import React, { useEffect, useRef, useState } from 'react';
 import './lobby.css';
-import type { User, Deck, DeckCard } from './api';
+import type { User, Deck } from './api';
 import { api } from './api';
 import { Directory } from './Directory';
 
@@ -12,42 +13,6 @@ let cardsCache: CardRow[] | null = null;
 async function loadCards(): Promise<CardRow[]> {
   if (!cardsCache) cardsCache = await (await fetch('/cards.json')).json();
   return cardsCache as CardRow[];
-}
-
-// Parse a decklist like "4 Card Name" / "4x Name" / "4 Name (SET 012)" lines.
-export function parseDecklist(text: string, cards: CardRow[]): { cards: DeckCard[]; unmatched: string[] } {
-  const byName = new Map<string, CardRow>();
-  for (const c of cards) {
-    for (const key of [c.fullName, c.name].filter(Boolean) as string[]) {
-      byName.set(key.toLowerCase(), c);
-    }
-  }
-  const found = new Map<string, DeckCard>();
-  const unmatched: string[] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-    const m = line.match(/^(\d{1,2})\s*[xX]?\s+(.+)$/);
-    if (!m) { unmatched.push(line); continue; }
-    const count = Math.min(parseInt(m[1], 10) || 1, 99);
-    let name = m[2].trim();
-    name = name.replace(/\s*\(([^)]+)\)\s*$/, '').trim(); // strip (SET 123) suffixes
-    const code = m[2].match(/\(([^)]+)\)\s*$/)?.[1];
-    const hit = (code && cards.find(c => c.code === code && c.fullName === name)) || byName.get(name.toLowerCase());
-    if (!hit) { unmatched.push(line); continue; }
-    const prev = found.get(hit.code);
-    if (prev) prev.count += count;
-    else found.set(hit.code, { code: hit.code, name: hit.name, fullName: hit.fullName, imageUrl: hit.imageUrl, count });
-  }
-  const rows=[...found.values()];
-  const preferred=text.match(/^# Preferred Champion ([\w-]+)\s*$/m)?.[1];
-  const lookup=(code:string)=>cards.find(c=>c.code===code);
-  const legends=rows.filter(r=>lookup(r.code)?.type==='Legend');
-  if(preferred&&legends.length===1&&legends[0].count===1){
-    const code=markedChampion(rows.map(r=>({...r,preferred:r.code===preferred})),lookup(legends[0].code),lookup);
-    if(code)found.get(code)!.preferred=true;
-  }
-  return { cards: rows, unmatched };
 }
 
 export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: string) => void }) {
@@ -138,7 +103,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
         throw new Error('Check these lines before saving your deck.');
       }
       if (!result.cards.length) throw new Error('Enter at least one card.');
-      const { deck } = await api.saveDeck(deckName.trim() || 'Deck ' + new Date().toLocaleDateString(), result.cards, deckText);
+      const { deck } = await api.saveDeck(deckName.trim() || 'Deck ' + new Date().toLocaleDateString(), result.cards, deckText, undefined, result.sideboard);
       setDecks([deck, ...decks].slice(0, 50));
       choose(deck.id);
       setDeckText(''); setDeckName(''); setEditing(false);
@@ -202,8 +167,9 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
           <p role="alert">Couldn’t load decks. <button onClick={() => setLoading(true)}>Retry</button></p> :
           editing ? <form className="importer" onSubmit={e => { e.preventDefault(); importDeck(); }}>
             <label className="fld">Deck name<input autoFocus disabled={busy} value={deckName} onChange={e => setDeckName(e.target.value)} placeholder="My deck" /></label>
-            <label className="fld">Decklist · one card per line<textarea disabled={busy} rows={7} value={deckText}
-              onChange={e => { setDeckText(e.target.value); setUnmatched([]); setIssue(''); }} placeholder={'1 Ahri\n3 Defiant Dance'} /></label>
+            <label className="fld">Decklist · plain or sectioned<textarea disabled={busy} rows={7} value={deckText}
+              onChange={e => { setDeckText(e.target.value); setUnmatched([]); setIssue(''); }} placeholder={'Legend (1)\n1 Lillia, Bashful Bloom\n\nChampion (1)\n1 Lillia, Fae Fawn'} /></label>
+            <small>Include section headings to mark your Champion and keep sideboard cards separate.</small>
             {issue && <p role="alert">{issue} {unmatched.join(' · ')}</p>}
             <button className="primary" disabled={busy || !deckText.trim()}>Save and select</button>
           </form> : !decks.length ? <p>Build or import a deck to bring cards to the table, or enter a room without one.</p> :
@@ -214,7 +180,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
             return <div key={d.id} className="deck-entry">
               <button className="choice" disabled={busy} aria-pressed={chosen} onClick={() => choose(d.id)}>
               <span className="cover">{image ? <img src={image} alt="" loading="lazy" onError={e => e.currentTarget.hidden = true} /> : '◇'}</span>
-              <span><strong>{d.name}</strong><small>{d.cards.reduce((sum,c) => sum+c.count,0)} cards</small>
+              <span><strong>{d.name}</strong><small>{copies(d.cards)} cards{d.sideboard?.length ? " · "+copies(d.sideboard)+" sideboard" : ""}</small>
                 <small>{preferred?'Preferred · '+(preferred.fullName||preferred.name):d.cards.slice(0,3).map(c => c.name).join(' · ')}</small></span>
               <span className="pick">{chosen ? '✓ Active' : 'Select'}</span>
               </button>

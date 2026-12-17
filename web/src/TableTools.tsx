@@ -7,6 +7,7 @@ export interface ToolState {
   ready:string[];
   deck?:Card[];
 }
+type Reserve = Card & {count:number};
 type Send=(msg:object)=>void;
 
 export function History({entries}:{entries:{text:string;t:number;from?:string}[]}){
@@ -23,8 +24,8 @@ export function History({entries}:{entries:{text:string;t:number;from?:string}[]
   </>
 }
 
-export function TableTools({tools,uid,players,send,inspect,toggle}:{
-  tools:ToolState;uid:string;players:Record<string,{name:string}>;send:Send;inspect:boolean;toggle:()=>void
+export function TableTools({sideboard,tools,uid,players,send,inspect,toggle}:{
+  sideboard:Reserve[];tools:ToolState;uid:string;players:Record<string,{name:string}>;send:Send;inspect:boolean;toggle:()=>void
 }){
   const u=tools.undo;
   const choose=(choice:string)=>send({type:'undo',choice,id:u?.id});
@@ -43,11 +44,11 @@ export function TableTools({tools,uid,players,send,inspect,toggle}:{
       <button onClick={()=>choose('decline')}>{u.actor===uid?'Cancel request':'Decline'}</button>
     </div>}
     {tools.deck && (tools.ready.includes(uid)?<p role="status">Deck confirmed · {tools.ready.length} ready for rematch</p>:
-      <Sideboard deck={tools.deck} send={send}/>)}
+      <Sideboard sideboard={sideboard} deck={tools.deck} send={send}/>)}
   </section>
 }
 
-function Sideboard({deck,send}:{deck:Card[];send:Send}){
+function Sideboard({deck,send,sideboard}:{sideboard:Reserve[];deck:Card[];send:Send}){
   const [cards,set]=useState<Card[]>([]);
   const [query,search]=useState('');
   const [slot,pick]=useState(0);
@@ -61,6 +62,12 @@ function Sideboard({deck,send}:{deck:Card[];send:Send}){
       <label>Take out<select value={slot} onChange={e=>pick(Number(e.target.value))}>{deck.map((c,i)=><option key={i} value={i}>{i+1}. {c.name}</option>)}</select></label>
       <label>Bring in<input type="search" placeholder="Search units, gear or spells" value={query} onChange={e=>search(e.target.value)}/></label>
     </div>
+    {!!sideboard.length && <details open>
+      <summary>Saved sideboard</summary>
+      <div className="row">{sideboard.map(c=>
+        <button key={c.code} onClick={()=>update({...swaps,[slot]:c})}>{c.count} × {c.fullName||c.name}</button>
+      )}</div>
+    </details>}
     {failed && <p>Catalog unavailable. You can still keep your current deck.</p>}
     {query.trim() && <div className="row">{cards.filter(c=>(c.fullName||c.name).toLowerCase().includes(query.trim().toLowerCase())).slice(0,8).map(c=>
       <button key={c.code} onClick={()=>{update({...swaps,[slot]:c});search('')}}>{c.fullName||c.name} · {c.code}</button>)}</div>}

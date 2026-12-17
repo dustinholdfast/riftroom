@@ -82,6 +82,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
   const [botLevel, setBotLevel] = useState<'easy' | 'normal' | 'hard'>('normal');
   const [error, setError] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
+  const sideboardRef = useRef<DeckCard[]>([]);
   const deckRef = useRef<DeckCard[] | null>(null);
 
   const send = useCallback((msg: object) => {
@@ -107,6 +108,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
           try { picked = localStorage.getItem('riftroom_selected_deck'); } catch { /* private mode */ }
           const deck = d.decks.find((x) => x.id === picked) || d.decks[0];
           deckRef.current = deck.cards;
+          sideboardRef.current = deck.sideboard || [];
         }
       } catch { /* no deck — connect empty */ }
       if (cancelled) return;
@@ -212,7 +214,7 @@ export function RoomView({ code, user }: { code: string; user: User }) {
         </div>
       </div>
       <div className="row">{others.map(p=><span key={p.id} className="badge">{p.name} · {p.online?'Online':'Away'}</span>)}</div>
-      {!state.mode&&<TableTools tools={tools} uid={user.id} players={state.players} send={send} inspect={inspect} toggle={()=>setInspect(!inspect)} />}
+      {!state.mode&&<TableTools sideboard={sideboardRef.current} tools={tools} uid={user.id} players={state.players} send={send} inspect={inspect} toggle={()=>setInspect(!inspect)} />}
       {error && <div className="error" style={{ marginBottom: 8 }}>{error}</div>}
 
       {game ? (

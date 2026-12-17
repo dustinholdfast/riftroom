@@ -111,8 +111,11 @@ try {
     return {code:c.code,name:c.name,count:[1,1,4][i]};
   });
   rows[1].preferred=true;
-  const saved=await (await api('decks',viewer,{name:'Training',cards:rows})).json();
+  const sideboard=[{...rows[2],count:1}];
+  const saved=await (await api('decks',viewer,{name:'Training',cards:rows,sideboard})).json();
   const reopened=(await (await api('decks',viewer)).json()).decks.find(d=>d.id===saved.deck.id);
+  assert.deepEqual(reopened.sideboard,sideboard);
+  assert.deepEqual(reopened.cards,rows);
   assert.equal(reopened.cards[1].preferred,true);
   assert.equal((await api('play',host,{mode:'casual',deckId:saved.deck.id})).status,404);
   assert.equal((await api('play',viewer,{mode:'ranked',deckId:saved.deck.id})).status,400);

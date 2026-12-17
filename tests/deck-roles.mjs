@@ -11,6 +11,7 @@ export * from './src/validation';
 export * from './web/src/DeckRoles';
 export * from './web/src/api';
 export * from './web/src/lobby';
+export {exportDecklist, copies} from './web/src/decklist';
 export * from './src/worker/lineup';
 `,
   },
@@ -74,6 +75,29 @@ assert.deepEqual(unmatched, []);
 assert.equal(cards.filter((c) => c.preferred).length, 1);
 assert.equal(cards[1].code, chosen.code);
 assert.ok(!r.parseDecklist(raw.replace(chosen.code, eye.code), db).cards.some((c) => c.preferred));
+const example = readFileSync('tests/lillia.txt','utf8');
+for (const text of [example,example.replaceAll('\n','\\\r\n')]) {
+  const result=r.parseDecklist(text,db);
+  assert.deepEqual(result.unmatched,[]);
+  const {cards,sideboard}=result;
+  assert.equal(r.copies(cards),56);
+  assert.equal(r.copies(sideboard),10);
+  const count=type=>r.copies(cards.filter(c=>lookup(c.code).type===type));
+  assert.equal(count('Unit')+count('Gear')+count('Spell'),40);
+  assert.equal(count('Rune'),12);
+  assert.equal(count('Battlefield'),3);
+  assert.equal(cards.find(c=>lookup(c.code).type==='Legend').name,'Bashful Bloom');
+  assert.equal(cards.find(c=>c.preferred).fullName,'Lillia, Fae Fawn');
+  for (const zone of [cards,sideboard]) assert.equal(zone.find(c=>c.name==='Sprite Fountain').count,1);
+  assert.equal(sideboard.find(c=>c.name==='Tomb-Raider Barbara').count,2);
+  assert.equal(r.validateList(cards,false),null);
+  assert.deepEqual(r.parseDecklist(r.exportDecklist(cards,cards.find(c=>c.preferred).code,sideboard),db),result);
+}
+for (const bad of ['Legend (2)','1 Unknown, Bashful Bloom','1 Dr. Mundo, Missing','1 Janna, Savior']) {
+  const original=bad.startsWith('Legend')?'Legend (1)':bad.includes('Mundo')?'1 Dr. Mundo, Expert':bad.includes('Janna')?'1 Lillia, Fae Fawn':'1 Lillia, Bashful Bloom';
+  assert.ok(r.parseDecklist(example.replace(original,bad),db).unmatched.length);
+}
+console.log('PASS: Lillia sectioned list, Markdown breaks, sideboard and export round trip');
 globalThis.location = new URL('https://example.test/');
 const direct = JSON.parse(new URL(r.roomWsUrl('ABCDEF', 'Test', cards)).searchParams.get('deck'));
 const buildGame = (deckCards) => g.buildGame([{ userId: 'one', name: 'test', deckCards }]);

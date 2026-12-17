@@ -1,7 +1,7 @@
 // Tiny API + WebSocket client.
 export interface User { id: string; email: string; name: string }
 export interface DeckCard { preferred?: boolean; code: string; name: string; fullName?: string; imageUrl?: string; count: number }
-export interface Deck { id: string; name: string; cards: DeckCard[] }
+export interface Deck { id: string; name: string; cards: DeckCard[]; sideboard?: DeckCard[] }
 
 const j = async (r: Response) => {
   const d = await r.json().catch(() => ({}));
@@ -28,8 +28,8 @@ export const api = {
   decks: () => fetch('/api/decks').then(j) as Promise<{ decks: Deck[] }>,
   deleteDeck: (id: string) =>
     fetch('/api/decks/' + encodeURIComponent(id), { method: 'DELETE' }).then(j) as Promise<{ ok: true }>,
-  saveDeck: (name: string, cards: DeckCard[], rawText: string, id?: string) =>
-    fetch('/api/decks', { method: id ? 'PUT' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name, cards, rawText }) }).then(j) as Promise<{ ok: true; deck: Deck }>,
+  saveDeck: (name: string, cards: DeckCard[], rawText: string, id?: string, sideboard?: DeckCard[]) =>
+    fetch('/api/decks', { method: id ? 'PUT' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name, cards, rawText, sideboard }) }).then(j) as Promise<{ ok: true; deck: Deck }>,
 };
 
 export const roomWsUrl = (code: string, name: string, deck: DeckCard[] | null): string => {
