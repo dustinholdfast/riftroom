@@ -1,3 +1,5 @@
+import { roster } from '../../src/worker/lineup';
+import type { DeckCard } from './api';
 import { useInspection } from './Inspection';
 import catalog from '../../data/cards.json';
 import React, { useState } from 'react';
@@ -17,15 +19,16 @@ import {
 
 const cards = catalog.map((c) => ({ ...c, ability: c.ability ?? undefined }));
 const id = 'practice';
-export function start(deck: BotLevel, level: BotLevel) {
+export function start(deck: BotLevel, level: BotLevel, imported?: DeckCard[]) {
   const game = buildGame(
     [
-      { userId: id, name: 'You', deckCards: botDeckCards(deck) },
+      { userId: id, name: 'You', deckCards: imported ? roster(JSON.stringify(imported)) : botDeckCards(deck) },
       { userId: BOT_ID, name: BOT_NAME[level], deckCards: botDeckCards(level) },
     ],
     id,
   );
-  const champion = game.players[id].mainDeck.find((c) => c.name === 'Shen')!;
+  const champion = imported ? imported.find(c => c.preferred) : game.players[id].mainDeck.find(c => c.name === 'Shen');
+  if (!champion) throw Error('Choose a Champion before starting practice.');
   const error = takeChampion(game, id, champion.code) || readyUp(game, id);
   if (error) throw Error(error);
   advance(game, level);
@@ -34,7 +37,7 @@ export function start(deck: BotLevel, level: BotLevel) {
 function advance(game: ReturnType<typeof buildGame>, level: BotLevel) {
   for (let i = 0; i < 64 && botStep(game, level); i++) {}
 }
-export default function Practice() {
+export default function Practice({ imported, back }: { imported?: DeckCard[]; back?: () => void }) {
   const { events, panel } = useInspection(cards);
   const [level, setLevel] = useState<BotLevel>('easy');
   const [deck, setDeck] = useState<BotLevel>('normal');
@@ -99,22 +102,22 @@ export default function Practice() {
       {panel}
       <div className="row">
         <h2>Practice against Riftbot</h2>
-        <a href="#/">Home</a>
+        {back ? <button onClick={back}>Back to deck</button> : <a href="#/">Home</a>}
       </div>
       {!game ? (
         <section className="card">
           <p>
-            Choose a starter deck. First player is chosen at random. This match stays in your browser and
+            {imported ? "Using your Starfoil deck." : "Choose a starter deck."} First player is chosen at random. This match stays in your browser and
             ends when you leave.
           </p>
           <div className="row">
-            <label>
+            {!imported && <label>
               Starter deck{' '}
               <select value={deck} onChange={(e) => setDeck(e.target.value as BotLevel)}>
                 <option value="normal">Shen · Units</option>
                 <option value="hard">Shen · Reactions</option>
               </select>
-            </label>
+            </label>}
             <label>
               Opponent{' '}
               <select value={level} onChange={(e) => setLevel(e.target.value as BotLevel)}>
@@ -123,10 +126,14 @@ export default function Practice() {
                 <option value="hard">Elite</option>
               </select>
             </label>
-            <button className="primary" onClick={() => setGame(start(deck, level))}>
+            <button className="primary" onClick={() => {
+              try { setGame(start(deck, level, imported)); }
+              catch (e) { setError((e as Error).message); }
+            }}>
               Start practice
             </button>
           </div>
+          {error && <p role="alert">{error}</p>}
         </section>
       ) : (
         <>

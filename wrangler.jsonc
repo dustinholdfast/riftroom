@@ -9,6 +9,7 @@
   "ratelimits": [
     { "name": "AUTH_LIMIT", "namespace_id": "91205", "simple": { "limit": 10, "period": 60 } }
   ],
+  "services": [{ "binding": "STARFOIL", "service": "riftbound-deckbuilder", "entrypoint": "RiftRoom" }],
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-06-01",
   "assets": {

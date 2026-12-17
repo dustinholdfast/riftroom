@@ -34,3 +34,9 @@ npx wrangler d1 execute riftroom-db --remote --file schema.sql
 ## Legal
 
 Riftroom is unofficial. Riftbound and League of Legends are owned by Riot Games; Riot does not endorse or sponsor this project. Card names, text, and artwork © Riot Games, used under Riot's fan-content policy.
+
+### Starfoil deck import
+
+Use `#starfoil` to review a shared Riftbound link or select Play in RiftRoom in Starfoil. Private transfers arrive in a URL fragment, are redeemed once via POST, and stay in memory during review. Refreshing requires a fresh transfer. Practice is local. Saving creates a separate copy under the signed-in RiftRoom account. A printing is substituted only when its full name resolves to one entry, with a visible warning. Missing or ambiguous cards block saving and play.
+
+Deploy Deckbuilder migration 0017 and its named RiftRoom entrypoint before enabling the STARFOIL service binding. Keep staging bound to a separate staging Worker and database. No shared cookies or account linking are required. The existing clipboard importer remains available if the binding is unavailable.

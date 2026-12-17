@@ -65,13 +65,14 @@ function Replay({ code }: { code: string }) {
     </section>
   );
 }
-export function Quick({ uid, join, decks, onQueuedDeck }: { onQueuedDeck: (id: string) => void; decks: Deck[]; uid: string; join: (code: string) => void }) {
-  const [deckId, setDeckId] = useState('');
+export function Quick({ uid, join, decks, onQueuedDeck, casualDeck }: { casualDeck?: string; onQueuedDeck: (id: string) => void; decks: Deck[]; uid: string; join: (code: string) => void }) {
+  const [deckId, setDeckId] = useState(casualDeck || '');
   useEffect(() => {
     if (deckId && deckId !== 'reactions' && !decks.some(d => d.id === deckId)) setDeckId('');
   }, [deckId, decks]);
   const [profile, setProfile] = useState<Profile>();
   const [mode, setMode] = useState('');
+  useEffect(() => { if (casualDeck) setMode('casual'); }, [casualDeck]);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [selected, select] = useState('');

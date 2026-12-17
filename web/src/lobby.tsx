@@ -195,6 +195,7 @@ export function Lobby({ user, onEnterRoom }: { user: User; onEnterRoom: (code: s
         </dialog>
         {!editing && <div className="row" style={{marginTop:12}}>
           <button className="primary" disabled={locked} onClick={() => setDraft({id:'', name:'', cards:[]})}>+ Build a deck</button>
+          {!locked && <a href="#starfoil">Import from Starfoil</a>}
           {active && <button disabled={locked} onClick={() => setDraft(active)}>Edit active deck</button>}
         </div>}
         {loading ? <p role="status">Loading decks…</p> : failed ?

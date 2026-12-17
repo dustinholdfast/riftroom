@@ -8,10 +8,12 @@ import { Tour } from './Tour';
 
 const Practice=React.lazy(()=>import('./Practice'));
 const Coverage=React.lazy(()=>import('./Coverage'));
-type Route = {page:'coverage'} | {page:'practice'} | { page: 'demo' } | { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
+const Starfoil = React.lazy(() => import('./StarfoilImport'));
+type Route = {page:'starfoil'; claim:string} | {page:'coverage'} | {page:'practice'} | { page: 'demo' } | { page: 'home' } | { page: 'lobby' } | { page: 'room'; code: string };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
+  if (h === 'starfoil' || h.startsWith('starfoil/')) return {page:'starfoil', claim:h.slice(9)};
   const m = h.match(/^room\/([A-Z2-9]{6})$/);
   if (m) return { page: 'room', code: m[1] };
   if(h==='coverage')return {page:'coverage'};
@@ -60,10 +62,15 @@ export function App() {
               <button onClick={signOut}>Sign out</button>
             </>
           )}
-          {!user && !loading && <button className="primary" onClick={() => go('lobby')}>Sign in</button>}
+          {!user && !loading && route.page!=='starfoil' && <button className="primary" onClick={() => go('lobby')}>Sign in</button>}
         </nav>
       </header>
 
+      {route.page==='starfoil' && <React.Suspense fallback={<p className="wrap">Opening Starfoil…</p>}>
+        <Starfoil key={route.claim} claim={route.claim} user={user} loading={loading}
+          signIn={<SignIn onSignedIn={setUser} error={signError} setError={setSignError} />}
+          join={code=>go('room/'+code)} />
+      </React.Suspense>}
       {route.page==='coverage'&&<React.Suspense fallback={<p className="wrap">Loading coverage…</p>}><Coverage/></React.Suspense>}
       {route.page==='practice'&&<React.Suspense fallback={<p className="wrap">Preparing practice…</p>}><Practice/></React.Suspense>}
       {route.page === 'demo'  && <Tour signedIn={!!user} onFinish={() => go('lobby')} />}
@@ -96,7 +103,7 @@ function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
         <button className="primary" onClick={onEnter}>{user ? 'Go to lobby' : 'Sign in to play online'}</button></div>
         <div className="features wrap">
           <div className="feature"><h3>Quick Play</h3><p>Find a casual or ranked opponent. Choose a starter or bring a saved deck.</p></div>
-          <div className="feature"><h3>Deck builder</h3><p>Import a list and see which cards need manual play before you start.</p><a href="#coverage">Explore card coverage →</a></div>
+          <div className="feature"><h3>Deck builder</h3><p>Import a list and see which cards need manual play before you start.</p><a href="#starfoil">Import from Starfoil</a> · <a href="#coverage">Explore card coverage →</a></div>
           <div className="feature"><h3>Private tables</h3><p>Share a six-character code with a signed-in friend to play your own decks.</p></div>
           <div className="feature"><h3>Match history</h3><p>Resume a Quick Play match or review the board at the end of each turn.</p></div>
         </div>

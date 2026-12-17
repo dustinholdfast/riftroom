@@ -2,6 +2,7 @@
 import { json, sha256hex, hmacSign, randomToken, sixDigitCode, getCookie, sessionCookie } from './util';
 
 export interface Env {
+  STARFOIL: Fetcher;
   DB: D1Database;
   ROOM: DurableObjectNamespace;
   ASSETS: Fetcher;

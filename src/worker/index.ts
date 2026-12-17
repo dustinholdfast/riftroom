@@ -1,3 +1,4 @@
+import { importStarfoil } from "./starfoil";
 import {quick} from './quick';
 // Riftroom Worker: API routes + static assets + WebSocket upgrade to RoomDO.
 import { json, roomCode, getCookie, sha256hex } from './util';
@@ -18,6 +19,7 @@ export default {
     if (path.startsWith('/api/')) {
       if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_OK });
 
+      if (path === "/api/starfoil" && method === "POST") return importStarfoil(request, env);
       // --- auth ---
       if (path === '/api/auth/request-code' && method === 'POST') return requestCode(env, request);
       if (path === '/api/auth/verify' && method === 'POST') return verifyCode(env, request);
