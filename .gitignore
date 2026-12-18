@@ -3,3 +3,4 @@ node_modules/
 web/dist/
 cards_full.json
 coverage.csv
+.dev.vars
