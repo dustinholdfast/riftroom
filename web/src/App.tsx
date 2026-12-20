@@ -51,13 +51,16 @@ export function App() {
     <>
       {import.meta.env.MODE==='sandbox'&&<div className="preview-notice">Private preview · Temporary accounts and match results · No email sent</div>}
       <header className="topbar">
-        <a className="brand" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>
-          Rift<span>room</span>
+        <a className="brand" aria-label="Riftground home" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>
+          <picture>
+            {user && <source media="(max-width: 520px)" srcSet="/riftground-touch.png" />}
+            <img src="/riftground.webp" alt="Riftground" width="192" height="64" />
+          </picture>
         </a>
         <nav className="row">
           {user && (
             <>
-              <span className="badge">{user.name}</span>
+              <span className="badge" title={user.name}>{user.name}</span>
               <button onClick={() => go('lobby')}>Lobby</button>
               <button onClick={signOut}>Sign out</button>
             </>
@@ -83,7 +86,7 @@ export function App() {
         : <RoomView key={route.code} code={route.code} user={user} />)}
 
       <footer>
-        Riftroom is an unofficial fan-made simulator. Riftbound and League of Legends are owned by Riot Games.
+        Riftground is an unofficial fan-made simulator. Riftbound and League of Legends are owned by Riot Games.
         Riot Games does not endorse or sponsor this project. Card data and artwork © Riot Games, used under Riot's fan-content policy.
       </footer>
     </>
@@ -96,7 +99,7 @@ function Home({ user, onEnter }: { user: User | null; onEnter: () => void }) {
       <section className="hero">
         <h1>Play Riftbound online, together.</h1>
         <p>
-          Riftroom is an unofficial fan-made Riftbound simulator. Practice against a bot without signing in,
+          Riftground is an unofficial fan-made Riftbound simulator. Practice against a bot without signing in,
           or sign in for casual matches, ranked play and private tables.
         </p>
         <div className="play-actions"><a className="tour-link" href="#demo">Learn the controls</a> <a className="tour-link" href="#practice">Practice vs bot</a>

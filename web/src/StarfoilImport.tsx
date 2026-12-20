@@ -111,7 +111,7 @@ export default function StarfoilImport({
               <a href={import.meta.env.MODE === 'sandbox' ? '/builder/' : 'https://decks.starfoil.store/'}>
                 Starfoil Deckbuilder
               </a>{' '}
-              and choose Play in RiftRoom. The link works once for five minutes.
+              and use the play button to send it to Riftground. The link works once for five minutes.
             </p>
           </form>
         )
@@ -174,8 +174,8 @@ export default function StarfoilImport({
                 </p>
               ))}
             </details>
-            {deck.name.length > 60 && <p>RiftRoom saves the first 60 characters of the deck name.</p>}
-            <p>Saving creates an independent RiftRoom copy. Changes here won’t affect Starfoil.</p>
+            {deck.name.length > 60 && <p>Riftground saves the first 60 characters of the deck name.</p>}
+            <p>Saving creates an independent Riftground copy. Changes here won’t affect Starfoil.</p>
             {saved && <p role="status">Saved to Your Decks.</p>}
             {!blocked && !play && (
               <div className="row">

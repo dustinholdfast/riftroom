@@ -1,7 +1,7 @@
 import { readSavedDeck } from './savedDeck';
 import { importStarfoil } from "./starfoil";
 import {quick} from './quick';
-// Riftroom Worker: API routes + static assets + WebSocket upgrade to RoomDO.
+// Riftground Worker: API routes + static assets + WebSocket upgrade to RoomDO.
 import { json, roomCode, getCookie, sha256hex } from './util';
 import { requestCode, verifyCode, me as meHandler, logout, updateName, currentUser, type Env } from './auth';
 import { RoomDO } from './room';

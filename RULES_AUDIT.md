@@ -1,4 +1,4 @@
-# RiftRoom rules audit · Phase 4
+# Riftground rules audit · Phase 4
 
 The preview classifies **268 of 1,407 printings (19.0%)** as automated, up from 163 (11.6%) at e61e672. Alternate printings count separately. Automated covers the core effect. Interactions with other cards can still require review.
 
