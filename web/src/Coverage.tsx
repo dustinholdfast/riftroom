@@ -71,7 +71,7 @@ export default function Coverage() {
   function download() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff', csv(filtered)], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'riftroom-coverage.csv';
+    a.download = 'riftground-coverage.csv';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -79,7 +79,7 @@ export default function Coverage() {
     <main className="wrap coverage">
       <div className="audit-title">
         <div>
-          <small>RIFTROOM / RULES</small>
+          <small>RIFTGROUND / RULES</small>
           <h1>Card coverage</h1>
         </div>
         <button onClick={download} disabled={!filtered.length}>

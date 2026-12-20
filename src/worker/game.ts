@@ -2,7 +2,7 @@ import { planPayment, energyCost, powerGear } from '../resources';
 import { canCross } from '../combat';
 import { combat, might, isFighter } from '../combat';
 import { rules, choices, validateChoices } from '../advanced';
-// Riftbound rules engine (Core Rules rev 2026-10-09) for Riftroom.
+// Riftbound rules engine (Core Rules rev 2026-10-09) for Riftground.
 // Implemented: 6-phase turn structure (Awaken, Beginning+hold scoring, Channel,
 // Draw, Main, Ending+heal+pool clear), rune payment (exhaust=Energy, recycle=
 // Power of the rune's domain, recycled rune goes to the bottom of the rune deck),

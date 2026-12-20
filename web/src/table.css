@@ -27,8 +27,6 @@
 }
 @media (max-width:720px) {
   .tabletop.wrap { padding-inline:10px; }
-  header.topbar { padding:8px 10px; gap:6px; flex-wrap:wrap; }
-  header.topbar .badge { max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tabletop button, .tabletop .zone button { min-height:44px; touch-action:manipulation; }
   .tabletop input, .tabletop select { font-size:16px; min-height:44px; }
   .tabletop .playmat { padding:8px; }

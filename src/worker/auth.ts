@@ -39,8 +39,8 @@ export async function requestCode(env: Env, req: Request): Promise<Response> {
   if (!result.meta.changes) return json({ok:true,sent:false});
   try {
     await env.MAIL.send({
-      from:'no-reply@riftroom.dustinperkins.net', to:email, subject:'Your Riftroom sign-in code',
-      text:'Your Riftroom sign-in code is '+code+'. It expires in 10 minutes. Never share this code. If you did not request it, ignore this message.'
+      from:'no-reply@riftroom.dustinperkins.net', to:email, subject:'Your Riftground sign-in code',
+      text:'Your Riftground sign-in code is '+code+'. It expires in 10 minutes. Never share this code. If you did not request it, ignore this message.'
     });
   } catch {
     await env.DB.prepare('DELETE FROM auth_codes WHERE email = ? AND code_hash = ?').bind(email,codeHash).run();

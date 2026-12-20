@@ -26,7 +26,7 @@ export async function importStarfoil(request: Request, env: Env) {
     if (result.status === 404)
       return fail(
         'token' in claim
-          ? 'This transfer expired or was already used. Choose Play in RiftRoom again in Deckbuilder.'
+          ? 'This transfer expired or was already used. Return to Starfoil Deckbuilder and start a new transfer.'
           : 'No shared Riftbound deck found. Check that sharing is still on.',
         404,
       );

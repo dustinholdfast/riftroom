@@ -40,7 +40,7 @@ export function review(input: Transfer) {
       quantity > 99 ||
       (total += quantity) > 200
     )
-      throw Error('Check card quantities. RiftRoom accepts up to 200 cards.');
+      throw Error('Check card quantities. Riftground accepts up to 200 cards.');
     let c = cardDef(code.toLowerCase());
     if (!c && name) {
       const matches = catalog.filter((x) => names(x.fullName) === names(name));
@@ -82,7 +82,7 @@ export function review(input: Transfer) {
   const issues = checkDeck(cards, defs);
   const ranked = validateList(cards, true);
   if (ranked && !issues.includes(ranked)) issues.push(ranked);
-  if (main > 40) notes.push('Deckbuilder expects exactly 40 main cards. RiftRoom allows more.');
+  if (main > 40) notes.push('Deckbuilder expects exactly 40 main cards. Riftground allows more.');
   const coverage: Record<string, number> = {};
   for (const row of cards) {
     const label = support(defs.get(row.code)!);
