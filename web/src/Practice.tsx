@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { GameView, type GameState } from './room';
 import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from '../../src/worker/bot';
 import {
+  equip,
   buildGame,
   takeChampion,
   readyUp,
@@ -22,16 +23,54 @@ const id = 'practice';
 export function start(deck: BotLevel, level: BotLevel, imported?: DeckCard[]) {
   const game = buildGame(
     [
-      { userId: id, name: 'You', deckCards: imported ? roster(JSON.stringify(imported)) : botDeckCards(deck) },
+      {
+        userId: id,
+        name: 'You',
+        deckCards: imported ? roster(JSON.stringify(imported)) : botDeckCards(deck),
+      },
       { userId: BOT_ID, name: BOT_NAME[level], deckCards: botDeckCards(level) },
     ],
     id,
   );
-  const champion = imported ? imported.find(c => c.preferred) : game.players[id].mainDeck.find(c => c.name === 'Shen');
+  const champion = imported
+    ? imported.find((c) => c.preferred)
+    : game.players[id].mainDeck.find((c) => c.name === 'Shen');
   if (!champion) throw Error('Choose a Champion before starting practice.');
   const error = takeChampion(game, id, champion.code) || readyUp(game, id);
   if (error) throw Error(error);
   advance(game, level);
+  return game;
+}
+// Reproducible board for the isolated preview. No changes to normal starter hands.
+function equipmentDemo(level: BotLevel) {
+  const game = start('normal', level);
+  const me = game.players[id];
+  const pieces = buildGame([
+    {
+      userId: id,
+      name: me.name,
+      deckCards: roster(
+        JSON.stringify(
+          ['ogn-052-298', 'ogn-051-298', 'ven-027-166', 'unl-158-219'].map((code) => ({ code, count: 1 })),
+        ),
+      ),
+    },
+  ]).players[id].mainDeck;
+  const find = (code: string) => pieces.find((c) => c.code === code)!;
+  const field = game.battlefields[0];
+  const demoField = cards.find((c) => c.code === 'rad-157-167')!;
+  Object.assign(field, { code: demoField.code, name: demoField.name, imageUrl: demoField.imageUrl });
+  field.units.push(find('ogn-052-298'));
+  field.controllerId = id;
+  me.base.push(find('ogn-051-298'), find('ven-027-166'), find('unl-158-219'));
+  me.xp = 1;
+  me.runesBoard.push({
+    iid: crypto.randomUUID(),
+    domain: 'Calm',
+    code: 'ogn-042-298',
+    name: 'Calm Rune',
+    exhausted: false,
+  });
   return game;
 }
 function advance(game: ReturnType<typeof buildGame>, level: BotLevel) {
@@ -62,6 +101,9 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
     switch (m.type) {
       case 'game_decide':
         issue = decide(g, id, m.key, m.ids || []);
+        break;
+      case 'game_equip':
+        issue = equip(g, id, m.iid, m.targetIid || '', m.selected);
         break;
       case 'game_play':
         issue = playCard(
@@ -98,7 +140,11 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
     }
   }
   return (
-    <main {...events} className={game?"wrap tabletop playing":"wrap tabletop"} style={{ paddingTop: 24 }}>
+    <main
+      {...events}
+      className={game ? 'wrap tabletop playing' : 'wrap tabletop'}
+      style={{ paddingTop: 24 }}
+    >
       {panel}
       <div className="row">
         <h2>Practice against Riftbot</h2>
@@ -107,17 +153,19 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
       {!game ? (
         <section className="card">
           <p>
-            {imported ? "Using your Starfoil deck." : "Choose a starter deck."} First player is chosen at random. This match stays in your browser and
-            ends when you leave.
+            {imported ? 'Using your Starfoil deck.' : 'Choose a starter deck.'} First player is chosen at
+            random. This match stays in your browser and ends when you leave.
           </p>
           <div className="row">
-            {!imported && <label>
-              Starter deck{' '}
-              <select value={deck} onChange={(e) => setDeck(e.target.value as BotLevel)}>
-                <option value="normal">Shen · Units</option>
-                <option value="hard">Shen · Reactions</option>
-              </select>
-            </label>}
+            {!imported && (
+              <label>
+                Starter deck{' '}
+                <select value={deck} onChange={(e) => setDeck(e.target.value as BotLevel)}>
+                  <option value="normal">Shen · Units</option>
+                  <option value="hard">Shen · Reactions</option>
+                </select>
+              </label>
+            )}
             <label>
               Opponent{' '}
               <select value={level} onChange={(e) => setLevel(e.target.value as BotLevel)}>
@@ -126,12 +174,21 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
                 <option value="hard">Elite</option>
               </select>
             </label>
-            <button className="primary" onClick={() => {
-              try { setGame(start(deck, level, imported)); }
-              catch (e) { setError((e as Error).message); }
-            }}>
+            <button
+              className="primary"
+              onClick={() => {
+                try {
+                  setGame(start(deck, level, imported));
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
               Start practice
             </button>
+            {import.meta.env.MODE === 'sandbox' && !imported && (
+              <button onClick={() => setGame(equipmentDemo(level))}>Try Equipment</button>
+            )}
           </div>
           {error && <p role="alert">{error}</p>}
         </section>
@@ -152,7 +209,7 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
                 : game.decisions?.length
                   ? 'Choose an option to continue.'
                   : game.chain.length
-                    ? 'Respond to the spell or pass priority.'
+                    ? 'Respond or pass priority to resolve the effect.'
                     : game.showdown
                       ? 'Pass focus to advance the showdown.'
                       : game.turn === 1

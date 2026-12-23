@@ -65,6 +65,7 @@ type Entry = {
 };
 export function support(c: Entry) {
   if (!c?.type) return 'Unsupported';
+  if (c.type === 'Gear' && /\bEquip\b/.test(c.ability || '')) return 'Partial';
   if (effectChecks[c.code]) return remaining[c.code] ? 'Partial' : 'Automated';
   if (reviewed[c.code]) return reviewed[c.code].result;
   if (automated.has(c.code) || c.type === 'Rune' || (c.type === 'Unit' && !c.ability)) return 'Automated';
@@ -104,6 +105,8 @@ const notes: Record<string, string> = {
   capture: 'Uses the low-Might option without spending XP.',
 };
 export function supportNote(c: Entry) {
+  if (c.type === 'Gear' && /\bEquip\b/.test(c.ability || ''))
+    return 'Equip costs, attachment and printed Might are automated. Additional card text may need manual play.';
   if (effectChecks[c.code]) return remaining[c.code] || 'Core effect checked in an outcome test.';
   const check = reviewed[c.code];
   if (check) return check.evidence + '. ' + (check.gap || 'Core effect checked in a focused scenario.');

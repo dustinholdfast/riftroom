@@ -137,6 +137,7 @@ export const rules: Record<string, Rule> = {
 };
 type Piece = {
   attached?: string;
+  equipmentMight?: number;
   iid: string;
   code: string;
   name: string;
@@ -173,7 +174,7 @@ export function choices(
   for (const [owner, p] of Object.entries(s.players)) {
     for (const zone of ['base', 'trash', 'runesBoard', 'hand'] as const) {
       if (zone === 'hand' && owner !== id) continue;
-      for (const piece of p[zone]) list.push({ piece, owner, zone, field: -1, place: p.name + ' · ' + zone });
+      for (const piece of p[zone]) list.push({ piece, owner: zone === 'base' ? piece.ownerId || owner : owner, zone, field: -1, place: p.name + ' · ' + zone });
     }
   }
   s.battlefields.forEach((b, i) =>
@@ -223,7 +224,7 @@ export function choices(
           );
         if (!unit) return false;
         const here = field >= 0;
-        const might = (u.mightSetT ?? d?.might ?? 0) + (u.buffT || 0) + Number(!!u.buff);
+        const might = (u.mightSetT ?? d?.might ?? 0) + (u.equipmentMight || 0) + (u.buffT || 0) + Number(!!u.buff);
         switch (kind) {
           case 'unit':
             return true;

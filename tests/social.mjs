@@ -13,6 +13,15 @@ const bundle = await build({
           await this.storage.put('deadline',{...old,until:Date.now()-1});
           await this.alarm();return;
         }
+        if(msg==='fixture:equipment'){
+          const id=this.userIdFor(ws);
+          const make=(code,iid)=>({code,iid,name:iid,ownerId:id,damage:0,buffT:0,exhausted:false});
+          Object.assign(this.game,{status:'playing',phase:'main',activePlayer:id});
+          this.game.players[id].base.push(make('sfd-022-221','sword'));
+          this.game.players[id].runesBoard=[{iid:'r',code:'ogn-007-298',name:'Fury',domain:'Fury',exhausted:false}];
+          this.game.battlefields[0].units.push(make('ogn-052-298','wearer'));
+          this.broadcastGame();await this.save();return;
+        }
         if(msg==='fixture:choice'){
           const who=this.userIdFor(ws);
           this.game.status='playing';
@@ -238,6 +247,26 @@ try {
   const publicView = await (await api('rooms/' + code + '/watch', viewer)).json();
   assert(!JSON.stringify(publicView).includes('Secret'));
   assert.equal(publicView.players.length, 2);
+  a.ws.send('fixture:equipment');
+  await wait(120);
+  const equipMessage=JSON.stringify({type:'game_equip',iid:'sword',targetIid:'wearer'});
+  const current=seat=>seat.messages.filter(m=>m.type==='game').at(-1).game;
+  b.ws.send(equipMessage);
+  await wait(100);
+  assert.equal(current(a).chain.length,0);
+  a.ws.send(equipMessage);
+  await wait(120);
+  assert.equal(current(b).chain[0].equipIid,'sword');
+  for(const seat of [a,b]){
+    seat.ws.send(JSON.stringify({type:'game_pass'}));
+    await wait(120);
+  }
+  for(const seat of [a,b]){
+    const units=current(seat).battlefields[0].units;
+    assert.equal(units.find(x=>x.iid==='wearer').equipmentMight,2);
+    assert.equal(units.find(x=>x.iid==='sword').attached,'wearer');
+  }
+  console.log('PASS: Equipment ownership, priority, battlefield attachment on both clients');
   a.ws.send('fixture:choice');
   await wait(160);
   const latestChoice=client=>client.messages.filter(m=>m.type==='game').at(-1).game.decisions;

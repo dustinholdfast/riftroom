@@ -158,7 +158,7 @@ export function availability(game: GameState, p: Player, u: Piece, defs: Defs) {
       return 'No target';
   }
   if (
-    !game.chain.length &&
+    (!game.chain.length || game.chain.at(-1)?.equipIid) &&
     (d.fx?.some((f) => f.k === 'counter') || ['cheapCounter', 'stealSpell'].includes(rule?.effect))
   )
     return 'Needs spell';

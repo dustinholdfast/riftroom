@@ -7,11 +7,11 @@ The preview classifies **268 of 1,407 printings (19.0%)** as automated, up from 
 | Unit | 106 | 122 | 514 | 0 |
 | Spell | 81 | 190 | 0 | 0 |
 | Legend | 25 | 21 | 99 | 0 |
-| Gear | 14 | 13 | 113 | 0 |
+| Gear | 14 | 56 | 70 | 0 |
 | Battlefield | 12 | 5 | 60 | 0 |
 | Rune | 30 | 0 | 0 | 0 |
 | Token | 0 | 0 | 0 | 2 |
-| **Preview** | **268** | **351** | **786** | **2** |
+| **Preview** | **268** | **394** | **743** | **2** |
 | Previous release | 163 | 367 | 875 | 2 |
 
 ## What changed
@@ -43,3 +43,8 @@ Open **Explore card coverage** or visit `#coverage`. The **Changed** filter show
 Run `npm run audit:cards` for the full coverage.csv and `npm test` for the suite. The new 149 scenarios include the 123 effect checks, 14 printed payment checks and 12 additional boundary cases. The suite retains the previous 49 focused checks and 271 spell smoke checks. A successful spell cast alone does not establish rules accuracy. Topic tags come from text matches and can overlap.
 
 The counts describe engine coverage. Comprehensive official rules validation remains outstanding. The next priority is consistency between combat and noncombat Might, followed by simultaneous death and token sequencing.
+
+
+### Equipment
+
+All 43 Gear printings with Equip are classified as Partial. Tests cover paying Equip, attachment, printed Might, movement and leaving play. The Equip action uses the chain and targets a controlled unit in either base or battlefield. Attached Equipment cannot activate its own Equip again while its printed rules text is inactive. Card-specific granted abilities, special timing and Weaponmaster remain separate work. See Core Rules 435–436, 718–719 and 818–819.

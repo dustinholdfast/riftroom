@@ -1,3 +1,4 @@
+import { equipPrice } from '../equipment';
 import { planPayment, energyCost, powerGear } from '../resources';
 import { canCross } from '../combat';
 import { combat, might, isFighter } from '../combat';
@@ -80,6 +81,7 @@ export interface GameUnit {
   shieldT: number; // temporary until end of turn (spells)
   returnTo?: string;
   attached?: string;
+  equipmentMight?: number;
   empowered?: boolean;
   restoreEmpower?: boolean;
   ganking?: boolean;
@@ -98,6 +100,7 @@ export interface GameUnit {
   cantMove: boolean;
 }
 export interface ChainItem {
+  equipIid?: string;
   id: string;
   code: string;
   name: string;
@@ -542,6 +545,7 @@ export function endTurn(s: GameState, userId: string): string | null {
       u.ownerId = u.returnTo;
       u.returnTo = undefined;
       s.players[u.ownerId].base.push(u);
+      followGear(s, u, null);
       if (loc.fromBf != null) updateControl(s, loc.fromBf);
     }
     if (u.restoreEmpower !== undefined) {
@@ -649,7 +653,7 @@ function locateUnit(
       return {
         u: base[idx],
         fromBf: null,
-        ownerId: p.userId,
+        ownerId: base[idx].ownerId,
         remove: () => {
           base.splice(
             base.findIndex((x) => x.iid === iid),
@@ -684,6 +688,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
     impact(s, loc.u, loc.u.damage);
     Object.assign(loc.u, { rescue: false, damage: 0, exhausted: true });
     owner.base.push(loc.u);
+    followGear(s, loc.u, null);
     if (loc.fromBf !== null) updateControl(s, loc.fromBf);
     log(s, loc.u.name + ' is rescued and recalled.');
     return;
@@ -878,6 +883,7 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
     case 'deck':
       if (loc) {
         loc.remove();
+        unlink(s, loc.u);
         const owner = s.players[loc.u.originalOwner || loc.ownerId];
         const u = mkUnit(cardDef(loc.u.code)!, owner.userId);
         if (key0 === 'top') owner.mainDeck.unshift(u);
@@ -927,6 +933,7 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
           const place = locateUnit(s, o.id);
           if (!place) continue;
           place.remove();
+          unlink(s, place.u);
           if (place.fromBf !== null) updateControl(s, place.fromBf);
           if (!place.u.code.startsWith('token-')) {
             const owner = s.players[place.u.originalOwner || id];
@@ -953,7 +960,8 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
     case 'attach':
       if (loc && q.target) {
         const gear = locateUnit(s, q.target);
-        if (gear) gear.u.attached = key0;
+        const host = locateUnit(s, key0);
+        if (gear && host) attachGear(s, gear.u, host.u);
       }
       break;
   }
@@ -974,6 +982,113 @@ function afterSpell(s: GameState, userId: string) {
   }
   checkWin(s);
 }
+// Attached gear remains an individually targetable board piece. Keep its location
+// synchronized without spending a move or firing a second movement trigger.
+function placeGear(s: GameState, gear: GameUnit, host?: GameUnit, field: number | null = null) {
+  const loc = locateUnit(s, gear.iid);
+  if (!loc) return;
+  const dest = field === null ? s.players[host?.ownerId ?? gear.ownerId].base : s.battlefields[field].units;
+  if (!dest.includes(gear)) {
+    loc.remove();
+    dest.push(gear);
+  }
+}
+
+function followGear(s: GameState, unit: GameUnit, field: number | null) {
+  for (const gear of board(s)) if (gear.attached === unit.iid) placeGear(s, gear, unit, field);
+}
+
+function attachGear(s: GameState, gear: GameUnit, unit: GameUnit) {
+  const host = locateUnit(s, unit.iid);
+  if (!host || !isUnit(unit) || gear.ownerId !== unit.ownerId || gear.attached) return;
+  gear.attached = unit.iid;
+  placeGear(s, gear, unit, host.fromBf);
+  unit.equipmentMight = (unit.equipmentMight || 0) + (cardDef(gear.code)?.might || 0);
+  log(s, gear.name + ' attaches to ' + unit.name + ' (' + effectiveMight(unit, false) + ' Might).');
+}
+
+function detachGear(s: GameState, gear: GameUnit) {
+  if (!gear.attached) return;
+  const loc = locateUnit(s, gear.attached);
+  delete gear.attached;
+  placeGear(s, gear);
+  log(s, gear.name + ' detaches.');
+  if (loc) {
+    const u = loc.u;
+    u.equipmentMight = board(s)
+      .filter((g) => g.attached === u.iid)
+      .reduce((sum, g) => sum + (cardDef(g.code)?.might || 0), 0);
+    if (u.damage > 0 && u.damage >= effectiveMight(u, false)) killUnit(s, loc);
+  }
+}
+
+// Called after removal, so gear leaving play isn't recalled with surviving gear.
+function unlink(s: GameState, piece: GameUnit) {
+  if (piece.attached) detachGear(s, piece);
+  for (const gear of board(s)) if (gear.attached === piece.iid) detachGear(s, gear);
+  delete piece.equipmentMight;
+}
+
+export function equip(
+  s: GameState,
+  id: string,
+  iid: string,
+  target: string,
+  payment: string[] = [],
+): string | null {
+  const p = s.players[id];
+  if (
+    !p ||
+    s.status !== 'playing' ||
+    s.phase !== 'main' ||
+    s.activePlayer !== id ||
+    s.decisions?.length ||
+    s.chain.length ||
+    s.showdown
+  )
+    return 'Equip during your open Main Phase.';
+  const gear = locateUnit(s, iid)?.u,
+    unit = locateUnit(s, target)?.u;
+  if (!gear || gear.ownerId !== id || gear.attached) return 'Choose your unattached Equipment.';
+  if (!unit || unit.ownerId !== id || !isUnit(unit)) return 'Choose a unit you control.';
+  const def = cardDef(gear.code);
+  const price = equipPrice(def, effectiveMight(unit, false), payment.length > 0);
+  if (!def || !price) return 'This Gear has no Equip ability.';
+  const { energy, power, domains, extra } = price;
+  const count = extra === 'recycle' ? 2 : extra === 'kill' || extra === 'exhaust' ? 1 : 0;
+  if (payment.length !== count || new Set(payment).size !== count) return 'Check the Equip payment.';
+  const payer = count === 1 ? locateUnit(s, payment[0]) : null;
+  if (count === 1 && (!payer || !isUnit(payer.u) || payer.u.ownerId !== id))
+    return 'Choose a friendly unit to pay.';
+  if (extra === 'kill' && payer?.u === unit) return 'Choose another unit to sacrifice.';
+  if (extra === 'exhaust' && payer?.u.exhausted) return 'Choose a ready unit to exhaust.';
+  if (extra === 'xp' && p.xp < 1) return 'Need 1 XP.';
+  if (extra === 'recycle' && payment.some((key) => !p.trash.some((c) => c.iid === key)))
+    return 'Choose two cards in your trash.';
+  const error = autoPay(s, p, { ...def, energy, power, domains }, payer?.u);
+  if (error) return error;
+  if (extra === 'xp') p.xp--;
+  if (extra === 'exhaust') payer!.u.exhausted = true;
+  if (extra === 'kill') killUnit(s, payer!);
+  if (extra === 'recycle') {
+    const recycled = p.trash.filter((c) => payment.includes(c.iid));
+    p.trash = p.trash.filter((c) => !payment.includes(c.iid));
+    p.mainDeck.push(...shuffle(recycled));
+  }
+  s.chain.push({
+    id: crypto.randomUUID(),
+    code: gear.code,
+    name: 'Equip ' + gear.name + ' → ' + unit.name,
+    ownerId: id,
+    fx: [],
+    equipIid: iid,
+    targetIid: target,
+  });
+  s.awaiting = [id, otherPlayer(s, id)];
+  log(s, p.name + ' pays ' + price.label + ' to equip ' + unit.name + ' with ' + gear.name + '.');
+  return null;
+}
+
 function isEquipment(u: GameUnit) {
   return cardDef(u.code)?.type === 'Gear' && /\bEquip\b/.test(cardDef(u.code)?.ability || '');
 }
@@ -1209,6 +1324,7 @@ function enter(s: GameState, p: GamePlayer, u: GameUnit) {
   }
 }
 function leave(s: GameState, u: GameUnit, zone: 'trash' | 'banished' | 'hand') {
+  unlink(s, u);
   if (u.code.startsWith('token-')) return;
   const owner = s.players[u.originalOwner || u.ownerId];
   const d = cardDef(u.code);
@@ -1244,6 +1360,7 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
   const relocate = (u: GameUnit, zone: 'hand' | 'base' | 'field') => {
     const loc = locateUnit(s, u.iid);
     if (!loc) return;
+    if (u.attached && zone !== 'hand') return;
     if (zone === 'base' && loc.fromBf !== null && blocksHome(s, u, loc.fromBf)) return;
     loc.remove();
     if (zone !== 'hand') moved(s, u, loc.fromBf, zone === 'base' ? null : (bfIdx ?? null));
@@ -1315,6 +1432,7 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
       for (const u of effect === 'blinkMany' ? targets : a ? [a] : []) {
         const loc = locateUnit(s, u.iid)!;
         loc.remove();
+        unlink(s, loc.u);
         if (loc.fromBf != null) updateControl(s, loc.fromBf);
         const d = cardDef(u.code);
         if (!d) continue;
@@ -1557,7 +1675,7 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
         const g = board(s).find((x) => x.attached === a.iid);
         if (g) {
           hit([b], [might(a)]);
-          g.attached = undefined;
+          if (g.attached) detachGear(s, g);
         }
       }
       break;
@@ -1890,6 +2008,7 @@ function resolveSpell(
         if (!loc) break;
         const owner = s.players[loc.ownerId];
         loc.remove();
+        unlink(s, loc.u);
         loc.u.damage = 0;
         loc.u.exhausted = false;
         owner.base.push(loc.u);
@@ -2410,13 +2529,13 @@ export function playCard(
     }
     if (rule?.effect === 'cheapCounter' || rule?.effect === 'stealSpell') {
       const t = s.chain.at(-1);
-      if (!t || (rule.effect === 'cheapCounter' && (cardDef(t.code)?.energy || 0) > 4))
+      if (!t || t.equipIid || (rule.effect === 'cheapCounter' && (cardDef(t.code)?.energy || 0) > 4))
         return 'Choose a legal spell on the chain.';
     }
     if (!rule && selected.length) return 'Unexpected choices.';
     if (def.fx.some((f) => f.k === 'counter')) {
       const top = s.chain.at(-1);
-      if (!top) return 'There is no spell to counter.';
+      if (!top || top.equipIid) return 'There is no spell to counter.';
       const d = cardDef(top.code)!;
       if (def.code === 'ogn-045-298' && ((d.energy || 0) > 4 || (d.power || 0) > 1))
         return 'Spell exceeds the counter limit.';
@@ -2502,6 +2621,7 @@ export function playCard(
       p.base.push(card);
       log(s, `${p.name} plays ${def.name} to their base (cost ${cost}).`);
     }
+    if (def.name === "Shepherd's Heirloom") p.xp++;
     if (isEquipment(card) && def.ability?.includes('[Quick-Draw]'))
       offer(
         s,
@@ -2510,14 +2630,20 @@ export function playCard(
         'Attach equipment',
         board(s)
           .filter((u) => isUnit(u) && u.ownerId === userId)
-          .map(choiceLabel),
+          .map((u, i) => ({
+            id: u.iid,
+            label: (i+1) + '. ' + choiceLabel(u).label + ' · ' +
+              (s.battlefields.find(b=>b.units.includes(u))?.name || 'Base'),
+          })),
         userId,
         1,
         undefined,
         card.iid,
       );
     for (const x of board(s)) if (x.ownerId === userId && x.code === 'ogn-091-298') x.exhausted = false;
-    if (!def.fx?.length && !def.kw.deploy && !powerGear.has(def.code) && def.code !== 'ogn-098-298')
+    if (isEquipment(card) && !def.ability?.includes('[Quick-Draw]'))
+      log(s, 'Select Equip at base to attach '+def.name+' to a friendly unit.');
+    if (!isEquipment(card) && !def.fx?.length && !def.kw.deploy && !powerGear.has(def.code) && def.code !== 'ogn-098-298')
       log(s, def.name + ' has manual gear abilities.');
     return null;
   }
@@ -2543,6 +2669,15 @@ export function passPriority(s: GameState, userId: string): string | null {
     const owner = s.players[item.originalOwner || item.ownerId];
     const def = cardDef(item.code);
     log(s, `${item.name} resolves.`);
+    if (item.equipIid) {
+      const gear = locateUnit(s, item.equipIid)?.u;
+      const unit = locateUnit(s, item.targetIid!)?.u;
+      if (gear && !gear.attached && gear.ownerId === item.ownerId && unit && unit.ownerId === item.ownerId && isUnit(unit))
+        attachGear(s, gear, unit);
+      else log(s, 'Equip no longer has a legal source or target.');
+      afterSpell(s, userId);
+      return null;
+    }
     let target: GameUnit | undefined;
     let chainTarget: ChainItem | undefined;
     if (def?.fx?.some((f) => f.k === 'counter')) {
@@ -2725,6 +2860,7 @@ function blocksHome(s: GameState, u: GameUnit, from: number) {
   );
 }
 function moved(s: GameState, u: GameUnit, from: number | null, to: number | null) {
+  followGear(s, u, to);
   if (from === to) return;
   const p = s.players[u.ownerId];
   if (from !== null && s.battlefields[from].code === 'ogn-277-298') u.buffT++;

@@ -1,0 +1,96 @@
+.arena .equip-action,
+.arena .equip-stack button {
+  color: #ffdf95;
+  background: #33291e;
+  border: 1px solid #ad8645;
+  padding: 5px 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  border-radius: 6px;
+}
+.arena .equip-action {
+  margin-top: 5px;
+  min-height: 32px;
+  width: 100%;
+}
+.arena .equip-stack {
+  display: grid;
+  gap: 3px;
+  width: 85px;
+  max-width: 100%;
+  margin: 4px auto;
+}
+.arena .equip-stack button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.arena .equip-stack [data-aim] {
+  outline: 2px solid var(--accent-2);
+}
+.arena .equip-bar {
+  position: sticky;
+  top: 6px;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #142837;
+  color: #ffe4ab;
+  border: 1px solid #ad8645;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.equip-pay {
+  background: #10212e;
+  color: #eef6ff;
+  border: 1px solid #ad8645;
+  border-radius: 16px;
+  width: min(380px, 92vw);
+  max-height: 85dvh;
+  overflow: auto;
+  padding: 22px;
+  box-shadow: 0 18px 60px #0009;
+}
+.equip-pay::backdrop {
+  background: #040914b8;
+}
+.equip-pay h2,
+.equip-pay b {
+  color: #ffdf95;
+}
+.equip-pay h2 {
+  margin: 0;
+}
+.equip-pay fieldset label {
+  display: block;
+  padding: 4px;
+}
+.equip-pay input[type='checkbox'] {
+  width: auto;
+  margin-right: 8px;
+}
+.equip-pay select {
+  max-width: 100%;
+}
+.equip-pay .row {
+  justify-content: flex-end;
+}
+.arena .equip-bonus {
+  position: absolute;
+  top: 38%;
+  right: -5px;
+  padding: 2px 5px;
+  border: 1px solid #ffdf95;
+  border-radius: 6px;
+  background: #362409;
+  color: #ffdf95;
+  font-size: 12px;
+  font-weight: 750;
+  pointer-events: none;
+}

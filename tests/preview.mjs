@@ -44,9 +44,11 @@ const mf = new Miniflare(
           ASSETS: async (req) => {
             const url = new URL(req.url);
             const path = url.pathname === '/' ? '/index.html' : url.pathname;
-            if (!/^\/(assets\/[-\w.]+|cards.json|index.html)$/.test(path))
+            if (!/^\/(assets\/[-\w.]+|cards.json|index.html|riftground\.webp|riftground-(icon|touch)\.png)$/.test(path))
               return new Response('', { status: 404 });
             const type = {
+              png: 'image/png',
+              webp: 'image/webp',
               html: 'text/html',
               css: 'text/css',
               js: 'text/javascript',

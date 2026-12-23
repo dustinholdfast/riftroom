@@ -28,11 +28,13 @@ const families: [RegExp, string][] = [
 export function audit(input: Entry[]) {
   const cards = applyEffects(input.map((c) => ({ ...c })));
   return cards.map((c) => {
+    const equipment = c.type === 'Gear' && /\bEquip\b/.test(c.ability || '');
     const check = effectChecks[c.code],
       status = support(c),
-      baseline = check?.baseline ?? status;
+      baseline = check?.baseline ?? (equipment ? 'Manual' : status);
     const topics = families.filter(([pattern]) => pattern.test(c.ability || '')).map(([, name]) => name);
     const engine =
+      (equipment && "Equip") ||
       rules[c.code]?.effect ||
       c.fx?.map((f) => f.k).join(' + ') ||
       (c.act ? 'Activated ability' : c.type === 'Rune' ? 'Basic rune' : Object.keys(c.kw || {}).join(', '));
@@ -65,6 +67,7 @@ export function audit(input: Entry[]) {
         printedPower[c.code] && 'Printed Power verified · ' + printedPower[c.code],
         check?.evidence ||
           reviewed[c.code]?.evidence ||
+          (equipment && 'Equip payment, attachment and combat Might tests') ||
           (c.type === 'Spell' ? 'Cast and resolution smoke suite' : 'Catalog scan'),
       ]
         .filter(Boolean)

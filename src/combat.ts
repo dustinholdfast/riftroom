@@ -1,5 +1,6 @@
 // The worker, bot and table read the same public information for combat.
 type Piece = {
+  equipmentMight?: number;
   code: string;
   ownerId: string;
   tankT?: boolean;
@@ -31,7 +32,7 @@ export function might(u: Piece, defending: boolean, lookup: Catalog) {
   if (defending) n += Number(d?.kw?.shield || 0) + (u.shieldT || 0);
   if (u.empowered && u.code === 'ven-007-166') n++;
   if (u.buff) n += 1 + (u.bonus || 0) + (u.code === 'ogn-065-298' ? 1 : 0);
-  return Math.max(0, n + (u.buffT || 0));
+  return Math.max(0, n + (u.equipmentMight || 0) + (u.buffT || 0));
 }
 export function combat<T extends Piece>(
   pieces: T[],

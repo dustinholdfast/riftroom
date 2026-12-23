@@ -17,6 +17,7 @@ const bundle = await build({
   loader: { '.css': 'empty' },
   platform: 'node',
   format: 'cjs',
+  define: { 'import.meta.env.MODE': JSON.stringify('test') },
   packages: 'external',
   bundle: true,
   write: false,
