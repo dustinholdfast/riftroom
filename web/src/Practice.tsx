@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { GameView, type GameState } from './room';
 import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from '../../src/worker/bot';
 import {
+  activateDrive,
   equip,
   buildGame,
   takeChampion,
@@ -42,7 +43,7 @@ export function start(deck: BotLevel, level: BotLevel, imported?: DeckCard[]) {
   return game;
 }
 // Reproducible board for the isolated preview. No changes to normal starter hands.
-function equipmentDemo(level: BotLevel) {
+function equipmentDemo(level: BotLevel, weapon = false) {
   const game = start('normal', level);
   const me = game.players[id];
   const pieces = buildGame([
@@ -51,7 +52,15 @@ function equipmentDemo(level: BotLevel) {
       name: me.name,
       deckCards: roster(
         JSON.stringify(
-          ['ogn-052-298', 'ogn-051-298', 'ven-027-166', 'unl-158-219'].map((code) => ({ code, count: 1 })),
+          [
+            'ogn-052-298',
+            'ogn-051-298',
+            'ven-027-166',
+            'unl-158-219',
+            'sfd-099-221',
+            'sfd-064-221',
+            'rad-150-167',
+          ].map((code) => ({ code, count: 1 })),
         ),
       ),
     },
@@ -63,6 +72,15 @@ function equipmentDemo(level: BotLevel) {
   field.units.push(find('ogn-052-298'));
   field.controllerId = id;
   me.base.push(find('ogn-051-298'), find('ven-027-166'), find('unl-158-219'));
+  if (weapon) {
+    me.hand = [find('sfd-099-221'), find('sfd-064-221')];
+    const blade = find('rad-150-167'),
+      host = field.units[0];
+    me.base.push(blade);
+    const err = equip(game, id, blade.iid, host.iid, [me.base[0].iid]);
+    if (err) throw Error(err);
+    for (const who of [...game.awaiting]) passPriority(game, who);
+  }
   me.xp = 1;
   me.runesBoard.push({
     iid: crypto.randomUUID(),
@@ -101,6 +119,9 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
     switch (m.type) {
       case 'game_decide':
         issue = decide(g, id, m.key, m.ids || []);
+        break;
+      case 'game_drive':
+        issue = activateDrive(g, id, m.iid);
         break;
       case 'game_equip':
         issue = equip(g, id, m.iid, m.targetIid || '', m.selected);
@@ -187,7 +208,10 @@ export default function Practice({ imported, back }: { imported?: DeckCard[]; ba
               Start practice
             </button>
             {import.meta.env.MODE === 'sandbox' && !imported && (
-              <button onClick={() => setGame(equipmentDemo(level))}>Try Equipment</button>
+              <>
+                <button onClick={() => setGame(equipmentDemo(level))}>Try Equipment</button>
+                <button onClick={() => setGame(equipmentDemo(level, true))}>Try Weaponmaster</button>
+              </>
             )}
           </div>
           {error && <p role="alert">{error}</p>}

@@ -31,10 +31,10 @@ export function audit(input: Entry[]) {
     const equipment = c.type === 'Gear' && /\bEquip\b/.test(c.ability || '');
     const check = effectChecks[c.code],
       status = support(c),
-      baseline = check?.baseline ?? (equipment ? 'Manual' : status);
+      baseline = check?.baseline ?? (equipment || c.ability?.includes('[Weaponmaster]') ? 'Manual' : status);
     const topics = families.filter(([pattern]) => pattern.test(c.ability || '')).map(([, name]) => name);
     const engine =
-      (equipment && "Equip") ||
+      (equipment && "Equip") || (c.ability?.includes('[Weaponmaster]')&&'Weaponmaster') ||
       rules[c.code]?.effect ||
       c.fx?.map((f) => f.k).join(' + ') ||
       (c.act ? 'Activated ability' : c.type === 'Rune' ? 'Basic rune' : Object.keys(c.kw || {}).join(', '));

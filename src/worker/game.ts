@@ -1,6 +1,6 @@
-import { equipPrice } from '../equipment';
+import { equipPrice, additionalMight } from '../equipment';
 import { planPayment, energyCost, powerGear } from '../resources';
-import { canCross } from '../combat';
+import { canCross, copies, isTank } from '../combat';
 import { combat, might, isFighter } from '../combat';
 import { rules, choices, validateChoices } from '../advanced';
 // Riftbound rules engine (Core Rules rev 2026-10-09) for Riftground.
@@ -25,6 +25,7 @@ export interface CardDef {
   type: string;
   energy: number | null;
   power: number | null;
+  extraPower?: number;
   might: number | null;
   domains: string[];
   kw: {
@@ -82,6 +83,10 @@ export interface GameUnit {
   returnTo?: string;
   attached?: string;
   equipmentMight?: number;
+  equipment?: string[];
+  attachedTurn?: number;
+  banishedWith?: string;
+  conqueredTurn?: number;
   empowered?: boolean;
   restoreEmpower?: boolean;
   ganking?: boolean;
@@ -101,6 +106,7 @@ export interface GameUnit {
 }
 export interface ChainItem {
   equipIid?: string;
+  trigger?: 'Weaponmaster' | 'Quick-Draw' | 'Zero Drive';
   id: string;
   code: string;
   name: string;
@@ -140,7 +146,7 @@ export interface RuneOnBoard {
   exhausted: boolean;
 }
 export interface GamePlayer {
-  preferredChampion?:string;
+  preferredChampion?: string;
   userId: string;
   name: string;
   legendCode: string | null;
@@ -242,7 +248,9 @@ function impact(s: GameState, u: GameUnit, delta: number) {
   if (events.length > 24) events.shift();
 }
 /** Central damage entry point: Prevention pools absorb damage before it sticks. */
-function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void {
+function applyDamage(s: GameState, u: GameUnit, n: number, combat = false, source?: string): void {
+  if (!combat && n > 0 && source)
+    n += 3 * board(s).filter((g) => g.ownerId === source && g.attached && g.code === 'sfd-191-221').length;
   if (!combat && s.fog) return;
   if (!combat && n > 0 && s.battlefields.some((b) => b.code === 'ogn-296-298' && b.units.includes(u))) n++;
   let dmg = n * (u.doubleDamage || 1);
@@ -257,7 +265,11 @@ function applyDamage(s: GameState, u: GameUnit, n: number, combat = false): void
   if (dmg > 0) u.damage += s.fragile || u.fragile ? Math.max(dmg, effectiveMight(u, true) + 100) : dmg;
 }
 export function buildGame(
-  players: { userId: string; name: string; deckCards: { code: string; name: string; imageUrl?: string; preferred?: boolean }[] }[],
+  players: {
+    userId: string;
+    name: string;
+    deckCards: { code: string; name: string; imageUrl?: string; preferred?: boolean }[];
+  }[],
   rngFirst?: string,
 ): GameState {
   const s: GameState = {
@@ -322,7 +334,7 @@ export function buildGame(
     s.players[p.userId] = {
       userId: p.userId,
       name: p.name,
-      preferredChampion: markedChampion(p.deckCards,legend,cardDef),
+      preferredChampion: markedChampion(p.deckCards, legend, cardDef),
       legendCode: legend?.code ?? null,
       legendName: legend?.name ?? null,
       legendExhausted: false,
@@ -349,7 +361,10 @@ export function buildGame(
       controllerId: null,
       units: [],
     });
-    log(s, `${p.name} brought battlefield: ${chosen.name} (offered: ${three.map((b) => b.name).join(', ')})`);
+    log(
+      s,
+      `${p.name} brought battlefield: ${chosen.name} (offered: ${three.map((b) => b.name).join(', ')})`,
+    );
   });
   return s;
 }
@@ -360,7 +375,7 @@ export function setLegend(s: GameState, userId: string, code: string): string | 
   const p = s.players[userId];
   if (!p) return 'Not in this game.';
   if (s.status !== 'setup' || p.ready || p.championZone.length) return 'Legend selection is closed.';
-  if(p.legendCode!==code)delete p.preferredChampion;
+  if (p.legendCode !== code) delete p.preferredChampion;
   p.legendCode = code;
   p.legendName = def.name;
   log(s, `${p.name} pledged Legend: ${def.name}.`);
@@ -439,6 +454,9 @@ export function beginTurn(s: GameState): void {
     for (const u of bf.units) if (u.ownerId === s.activePlayer) u.exhausted = false;
   log(s, `— Turn ${s.turn}: ${me.name}'s Awaken Phase — everything readies.`);
   s.phase = 'beginning';
+  for (const g of [...me.base])
+    if (g.code === 'sfd-186-221' && !g.attached) killUnit(s, locateUnit(s, g.iid)!);
+  refreshBonuses(s);
   // Beginning: score holds (+ Hunt XP), once per battlefield.
   let held = 0;
   s.battlefields.forEach((bf, i) => {
@@ -462,6 +480,7 @@ export function beginTurn(s: GameState): void {
       if (bf.code === 'ogn-283-298')
         chooseUnit(s, me, 'giveBuff', 'Buff a unit here', (x) => bf.units.includes(x));
       for (const u of holding) {
+        scoreGear(s, me, u, true);
         if (['ogn-066-298', 'ogn-066a-298'].includes(u.code)) me.score++;
         if (['ven-042-166', 'ven-042a-166', 'ven-170-166'].includes(u.code) && holding.length === 2)
           drawCards(s, me.userId, 1);
@@ -535,6 +554,14 @@ export function endTurn(s: GameState, userId: string): string | null {
   if (s.chain.length > 0)
     return 'The Chain must resolve before the turn can end — everyone passes Priority first.';
   if (s.showdown) return 'The showdown must resolve before the turn can end — pass Focus first.';
+  for (const gear of board(s)) {
+    if (gear.code !== 'unl-019-219' || !gear.attached) continue;
+    const host = locateUnit(s, gear.attached)?.u;
+    if (host?.ownerId === userId && host.conqueredTurn !== s.turn) {
+      detachGear(s, gear);
+      hit(s, host, 4, userId);
+    }
+  }
   // Ending Phase: every unit on the board heals, rune pools empty, pass turn.
   // (Runes do NOT ready here — they ready in the controller's own Awaken Phase.)
   // Temporary spell effects expire: buffs, granted Shield and Stun end.
@@ -675,7 +702,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
     const field = s.battlefields[loc.fromBf];
     const enemy = field.units.find((u) => u.ownerId !== loc.ownerId && isUnit(u));
     if (enemy) {
-      applyDamage(s, enemy, 2);
+      applyDamage(s, enemy, 2, false, loc.ownerId);
       if (enemy.damage >= effectiveMight(enemy, false)) killUnit(s, locateUnit(s, enemy.iid)!);
     }
     for (const bomb of [...field.units])
@@ -684,16 +711,26 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
         if (next) killUnit(s, next);
       }
   }
-  if (loc.u.rescue) {
+  const angel = board(s).find((g) => g.attached === loc.u.iid && g.code === 'sfd-051-221');
+  if (angel) killUnit(s, locateUnit(s, angel.iid)!);
+  if (loc.u.rescue || angel) {
     impact(s, loc.u, loc.u.damage);
     Object.assign(loc.u, { rescue: false, damage: 0, exhausted: true });
     owner.base.push(loc.u);
     followGear(s, loc.u, null);
+    refreshBonuses(s);
     if (loc.fromBf !== null) updateControl(s, loc.fromBf);
     log(s, loc.u.name + ' is rescued and recalled.');
     return;
   }
-  leave(s, loc.u, 'trash');
+  const shears = copies(loc.u, 'sfd-172-221');
+  const drive = board(s).find((g) => g.attached === loc.u.iid && g.code === 'sfd-090-221');
+  const departed = leave(s, loc.u, drive ? 'banished' : 'trash');
+  if (drive && departed) {
+    departed.banishedWith = drive.iid;
+    log(s, drive.name + ' banishes ' + loc.u.name + '.');
+  }
+  if (shears) drawCards(s, owner.userId, shears);
   const firstDeath = isUnit(loc.u) && !owner.friendlyDied;
   if (isUnit(loc.u)) owner.friendlyDied = true;
   if (isUnit(loc.u))
@@ -723,6 +760,7 @@ function killUnit(s: GameState, loc: NonNullable<ReturnType<typeof locateUnit>>)
   log(s, `${loc.u.name} dies.`);
 
   if (loc.fromBf !== null) updateControl(s, loc.fromBf);
+  refreshBonuses(s);
 }
 
 type Decision = {
@@ -805,6 +843,7 @@ function playRevealed(s: GameState, id: string, u: GameUnit, mode: string) {
   fresh.originalOwner = owner.userId;
   p.base.push(fresh);
   if (isUnit(fresh)) enter(s, p, fresh);
+  else gearPlayed(s, p, fresh);
 }
 export function decide(s: GameState, id: string, key: string, ids: string[]): string | null {
   const q = s.decisions?.[0];
@@ -826,7 +865,7 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
   switch (q.action) {
     case 'hitFour':
     case 'hitOne':
-      if (loc) hit(s, loc.u, q.action === 'hitOne' ? 1 : 4);
+      if (loc) hit(s, loc.u, q.action === 'hitOne' ? 1 : 4, id);
       break;
     case 'plusThree':
     case 'plusOne':
@@ -876,7 +915,7 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
     case 'bargain':
       if (key0 === 'draw') drawCards(s, q.source, 2);
       else if (loc) {
-        applyDamage(s, loc.u, 6);
+        applyDamage(s, loc.u, 6, false, id);
         if (loc.u.damage >= effectiveMight(loc.u, false)) killUnit(s, loc);
       }
       break;
@@ -957,14 +996,75 @@ export function decide(s: GameState, id: string, key: string, ids: string[]): st
     case 'bomb':
       s.battlefields[Number(key0)].units.push({ ...token(p, 'bomb', 'Bomb'), exhausted: false });
       break;
+    case 'bow':
+    case 'riven':
+      if (loc)
+        hit(s, loc.u, q.action === 'bow' ? 2 : 2 * (locateUnit(s, q.source)?.u.equipment?.length || 0), id);
+      break;
+    case 'ring': {
+      const card = p.hand.find((c) => c.iid === key0);
+      if (card) {
+        p.hand = p.hand.filter((c) => c !== card);
+        p.trash.push(card);
+      }
+      drawCards(s, id, 1);
+      break;
+    }
+    case 'rites': {
+      const card = p.trash.find((c) => c.iid === key0);
+      if (card && !autoPay(s, p, cardDef(card.code)!)) {
+        p.trash = p.trash.filter((c) => c !== card);
+        p.base.push(card);
+        p.played = (p.played || 0) + 1;
+        enter(s, p, card);
+      }
+      break;
+    }
+    case 'weapon':
+      if (loc && key0 !== 'skip') {
+        const gear = locateUnit(s, key0)?.u;
+        if (gear) queueAttachment(s, gear, loc.u, 'Weaponmaster');
+      }
+      break;
+    case 'recycleCost': {
+      const gear = locateUnit(s, q.source)?.u;
+      if (gear && loc && key0 === 'pay')
+        offer(
+          s,
+          id,
+          'weaponCost',
+          'Last Rites · Recycle two cards',
+          p.trash.map(choiceLabel),
+          gear.iid,
+          2,
+          undefined,
+          loc.u.iid,
+        );
+      break;
+    }
+    case 'weaponCost': {
+      const gear = locateUnit(s, q.source)?.u;
+      if (gear && loc && key0 !== 'skip') {
+        const payment = key0 === 'pay' ? [] : ids;
+        const err = payEquip(s, p, gear, loc.u, payment, true);
+        if (!err) transfer(s, gear, loc.u);
+        else log(s, err);
+      }
+      break;
+    }
+    case 'jax':
+      if (key0 === 'draw' && !autoPay(s, p, { ...cardDef('sfd-119-221')!, energy: 1, power: 0 }))
+        drawCards(s, id, 1);
+      break;
     case 'attach':
       if (loc && q.target) {
         const gear = locateUnit(s, q.target);
         const host = locateUnit(s, key0);
-        if (gear && host) attachGear(s, gear.u, host.u);
+        if (gear && host) queueAttachment(s, gear.u, host.u, 'Quick-Draw');
       }
       break;
   }
+  refreshBonuses(s);
   if (!s.decisions?.length && s.pendingPass) {
     const who = s.pendingPass;
     s.pendingPass = undefined;
@@ -998,12 +1098,175 @@ function followGear(s: GameState, unit: GameUnit, field: number | null) {
   for (const gear of board(s)) if (gear.attached === unit.iid) placeGear(s, gear, unit, field);
 }
 
+function queueAttachment(
+  s: GameState,
+  gear: GameUnit,
+  unit: GameUnit,
+  trigger: NonNullable<ChainItem['trigger']>,
+) {
+  const id = unit.ownerId;
+  s.chain.push({
+    id: crypto.randomUUID(),
+    code: gear.code,
+    name: trigger + ' · ' + gear.name + ' → ' + unit.name,
+    ownerId: id,
+    fx: [],
+    equipIid: gear.iid,
+    targetIid: unit.iid,
+    trigger,
+  });
+  s.awaiting = [id, otherPlayer(s, id)];
+  if (s.showdown) s.showdown.passed = 0;
+}
+function weaponOptions(s: GameState, p: GamePlayer, gear: GameUnit, unit: GameUnit) {
+  const def = cardDef(gear.code);
+  const price = equipPrice(def, effectiveMight(unit, false), false, true);
+  if (!def || !price) return;
+  const { energy, power, domains, extra } = price;
+  if ('error' in planPayment(p, { ...def, energy, power, domains }, board(s), !!s.showdown, cardDef))
+    return;
+  if (extra === 'xp' && !p.xp) return;
+  if (extra === 'recycle' && p.trash.length < 2) return;
+  const sacrifices = board(s).filter((x) => x.ownerId === p.userId && isUnit(x) && x !== unit);
+  if (extra === 'kill' && !sacrifices.length) return;
+  return { price, sacrifices };
+}
+const skip = { id: 'skip', label: 'Skip' };
+function weaponmaster(s: GameState, p: GamePlayer, unit: GameUnit) {
+  const options = [];
+  for (const gear of board(s)) {
+    if (gear.ownerId !== p.userId || !isEquipment(gear) || gear.attached === unit.iid) continue;
+    const opt = weaponOptions(s, p, gear, unit);
+    if (!opt) continue;
+    const from = gear.attached ? locateUnit(s, gear.attached)?.u : undefined;
+    const where = s.battlefields.find((b) => b.units.includes(gear))?.name || 'Base';
+    options.push({
+      id: gear.iid,
+      label: gear.name + (from ? ' from ' + from.name : '') + ' · ' + where + ' · ' + opt.price.label,
+    });
+  }
+  if (options.length)
+    offer(
+      s,
+      p.userId,
+      'weapon',
+      'Weaponmaster · Equip ' + unit.name + '?',
+      [...options, skip],
+      p.userId,
+      1,
+      undefined,
+      unit.iid,
+    );
+}
+function resolveWeapon(s: GameState, p: GamePlayer, gear: GameUnit, unit: GameUnit) {
+  const opt = weaponOptions(s, p, gear, unit);
+  if (!opt) {
+    log(s, 'Weaponmaster payment unavailable. Equipment stays in place.');
+    return;
+  }
+  const { price, sacrifices } = opt;
+  const recycle = price.extra === 'recycle';
+  const options =
+    price.extra === 'kill' ? sacrifices.map(choiceLabel) : [{ id: 'pay', label: price.label }];
+  options.push(skip);
+  offer(
+    s,
+    p.userId,
+    recycle ? 'recycleCost' : 'weaponCost',
+    'Weaponmaster · ' + gear.name + ' · ' + price.label,
+    options,
+    gear.iid,
+    1,
+    undefined,
+    unit.iid,
+  );
+}
+function transfer(s: GameState, gear: GameUnit, unit: GameUnit) {
+  if (gear.attached) detachGear(s, gear);
+  if (locateUnit(s, gear.iid)) attachGear(s, gear, unit);
+}
+function scoreGear(s: GameState, p: GamePlayer, u: GameUnit, hold: boolean) {
+  p.xp += copies(u, 'unl-096-219');
+  const both = copies(u, 'sfd-030-221');
+  if (hold || both) {
+    p.score += copies(u, 'sfd-115-221');
+    for (let n = 2 * copies(u, 'sfd-086-221'); n > 0; n--)
+      p.base.push({ ...token(p, 'gold', 'Gold'), exhausted: true });
+  }
+  if (!hold || both) {
+    channel(p, copies(u, 'sfd-118-221'));
+    if (copies(u, 'sfd-108-221')) u.buff = true;
+    for (let i = copies(u, 'sfd-134-221'); i > 0; i--)
+      p.base.push({ ...token(p, 'gold', 'Gold'), exhausted: true });
+    for (let i = copies(u, 'sfd-124-221'); i > 0; i--) {
+      if (!p.hand.length) drawCards(s, p.userId, 1);
+      else
+        offer(
+          s,
+          p.userId,
+          'ring',
+          "Doran's Ring · Discard 1, then draw 1",
+          p.hand.map(choiceLabel),
+          p.userId,
+        );
+    }
+  }
+  for (let i = copies(u, 'sfd-150-221'); i > 0; i--) {
+    const units = p.trash.filter(
+      (c) => isUnit(c) && !('error' in planPayment(p, cardDef(c.code)!, board(s), !!s.showdown, cardDef)),
+    );
+    if (units.length)
+      offer(
+        s,
+        p.userId,
+        'rites',
+        'Last Rites · Play a unit at base for its cost?',
+        [...units.map(choiceLabel), skip],
+        p.userId,
+      );
+  }
+}
+function refreshBonuses(s: GameState) {
+  for (const u of board(s)) if (u.equipment?.length) refreshGear(s, u);
+}
+function refreshGear(s: GameState, unit: GameUnit) {
+  const items = board(s).filter((g) => g.attached === unit.iid);
+  unit.equipment = items.map((g) => g.code);
+  const pair = s.battlefields.some(
+    (b) =>
+      b.units.includes(unit) && b.units.filter((x) => x.ownerId === unit.ownerId && isUnit(x)).length === 2,
+  );
+  unit.equipmentMight = items.reduce(
+    (n, g) =>
+      n +
+      (cardDef(g.code)?.might || 0) +
+      additionalMight(g.code, g.attachedTurn === s.turn, s.players[unit.ownerId].xp, pair),
+    0,
+  );
+}
 function attachGear(s: GameState, gear: GameUnit, unit: GameUnit) {
   const host = locateUnit(s, unit.iid);
   if (!host || !isUnit(unit) || gear.ownerId !== unit.ownerId || gear.attached) return;
   gear.attached = unit.iid;
   placeGear(s, gear, unit, host.fromBf);
-  unit.equipmentMight = (unit.equipmentMight || 0) + (cardDef(gear.code)?.might || 0);
+  gear.attachedTurn = s.turn;
+  refreshGear(s, unit);
+  const p = s.players[unit.ownerId];
+  if (
+    unit.code === 'sfd-119-221' &&
+    !(
+      'error' in
+      planPayment(p, { ...cardDef(unit.code)!, energy: 1, power: 0 }, board(s), !!s.showdown, cardDef)
+    )
+  )
+    offer(
+      s,
+      p.userId,
+      'jax',
+      'Jax · Pay 1 Energy to draw a card?',
+      [{ id: 'draw', label: 'Pay 1 and draw' }, skip],
+      p.userId,
+    );
   log(s, gear.name + ' attaches to ' + unit.name + ' (' + effectiveMight(unit, false) + ' Might).');
 }
 
@@ -1011,13 +1274,12 @@ function detachGear(s: GameState, gear: GameUnit) {
   if (!gear.attached) return;
   const loc = locateUnit(s, gear.attached);
   delete gear.attached;
+  delete gear.attachedTurn;
   placeGear(s, gear);
   log(s, gear.name + ' detaches.');
   if (loc) {
     const u = loc.u;
-    u.equipmentMight = board(s)
-      .filter((g) => g.attached === u.iid)
-      .reduce((sum, g) => sum + (cardDef(g.code)?.might || 0), 0);
+    refreshGear(s, u);
     if (u.damage > 0 && u.damage >= effectiveMight(u, false)) killUnit(s, loc);
   }
 }
@@ -1027,6 +1289,55 @@ function unlink(s: GameState, piece: GameUnit) {
   if (piece.attached) detachGear(s, piece);
   for (const gear of board(s)) if (gear.attached === piece.iid) detachGear(s, gear);
   delete piece.equipmentMight;
+  delete piece.equipment;
+}
+
+export function activateDrive(s: GameState, id: string, iid: string): string | null {
+  const p = s.players[id];
+  if (
+    !p ||
+    s.status !== 'playing' ||
+    s.phase !== 'main' ||
+    s.activePlayer !== id ||
+    s.decisions?.length ||
+    s.chain.length ||
+    s.showdown
+  )
+    return 'Activate during your open Main Phase.';
+  const loc = locateUnit(s, iid);
+  if (!loc || loc.ownerId !== id || loc.u.code !== 'sfd-090-221' || loc.u.attached)
+    return 'Choose your unattached Zero Drive.';
+  const gear = loc.u;
+  const err = autoPay(s, p, { ...cardDef(gear.code)!, energy: 3, power: 1 });
+  if (err) return err;
+  loc.remove();
+  leave(s, gear, 'banished');
+  s.chain.push({
+    id: crypto.randomUUID(),
+    code: gear.code,
+    ownerId: id,
+    name: 'The Zero Drive · Replay banished units',
+    trigger: 'Zero Drive',
+    fx: [],
+    equipIid: iid,
+  });
+  s.awaiting = [id, otherPlayer(s, id)];
+  log(s, p.name + ' banishes The Zero Drive to replay its units.');
+  return null;
+}
+function replayDrive(s: GameState, p: GamePlayer, iid: string) {
+  for (const owner of Object.values(s.players)) {
+    for (const card of [...(owner.banished || [])]) {
+      if (card.banishedWith !== iid || !isUnit(card)) continue;
+      owner.banished = owner.banished!.filter((c) => c !== card);
+      const u = mkUnit(cardDef(card.code)!, p.userId);
+      u.originalOwner = owner.userId;
+      p.base.push(u);
+      p.played = (p.played || 0) + 1;
+      log(s, p.name + ' replays ' + u.name + ' at base.');
+      enter(s, p, u);
+    }
+  }
 }
 
 export function equip(
@@ -1051,8 +1362,31 @@ export function equip(
     unit = locateUnit(s, target)?.u;
   if (!gear || gear.ownerId !== id || gear.attached) return 'Choose your unattached Equipment.';
   if (!unit || unit.ownerId !== id || !isUnit(unit)) return 'Choose a unit you control.';
+  const err = payEquip(s, p, gear, unit, payment, false);
+  if (err) return err;
+  s.chain.push({
+    id: crypto.randomUUID(),
+    code: gear.code,
+    name: 'Equip ' + gear.name + ' → ' + unit.name,
+    ownerId: id,
+    fx: [],
+    equipIid: iid,
+    targetIid: target,
+  });
+  s.awaiting = [id, otherPlayer(s, id)];
+  return null;
+}
+function payEquip(
+  s: GameState,
+  p: GamePlayer,
+  gear: GameUnit,
+  unit: GameUnit,
+  payment: string[],
+  weapon: boolean,
+) {
+  const id = p.userId;
   const def = cardDef(gear.code);
-  const price = equipPrice(def, effectiveMight(unit, false), payment.length > 0);
+  const price = equipPrice(def, effectiveMight(unit, false), payment.length > 0, weapon);
   if (!def || !price) return 'This Gear has no Equip ability.';
   const { energy, power, domains, extra } = price;
   const count = extra === 'recycle' ? 2 : extra === 'kill' || extra === 'exhaust' ? 1 : 0;
@@ -1075,17 +1409,7 @@ export function equip(
     p.trash = p.trash.filter((c) => !payment.includes(c.iid));
     p.mainDeck.push(...shuffle(recycled));
   }
-  s.chain.push({
-    id: crypto.randomUUID(),
-    code: gear.code,
-    name: 'Equip ' + gear.name + ' → ' + unit.name,
-    ownerId: id,
-    fx: [],
-    equipIid: iid,
-    targetIid: target,
-  });
-  s.awaiting = [id, otherPlayer(s, id)];
-  log(s, p.name + ' pays ' + price.label + ' to equip ' + unit.name + ' with ' + gear.name + '.');
+  log(s, p.name + ' equips ' + unit.name + ' with ' + gear.name + ' · ' + price.label + '.');
   return null;
 }
 
@@ -1102,10 +1426,10 @@ function channel(p: GamePlayer, n: number) {
   for (const rune of p.runeDeck.splice(0, n))
     p.runesBoard.push({ ...rune, iid: crypto.randomUUID(), exhausted: true });
 }
-function hit(s: GameState, u: GameUnit, n: number) {
+function hit(s: GameState, u: GameUnit, n: number, source?: string) {
   const loc = locateUnit(s, u.iid);
   if (!loc) return;
-  applyDamage(s, u, n);
+  applyDamage(s, u, n, false, source);
   if (u.damage > 0 && u.damage >= effectiveMight(u, false)) killUnit(s, loc);
 }
 function chooseUnit(
@@ -1134,7 +1458,13 @@ function recruits(s: GameState, p: GamePlayer, count: number, dest = p.base) {
   }
 }
 function enter(s: GameState, p: GamePlayer, u: GameUnit) {
+  if (
+    cardDef(u.code)?.ability?.includes('[Weaponmaster]') ||
+    (u.code === 'token-soldier' && ['sfd-197-221', 'sfd-247-221'].includes(p.legendCode || ''))
+  )
+    weaponmaster(s, p, u);
   u.exhausted = !p.readyEntry && !cardDef(u.code)?.ability?.startsWith('I enter ready.');
+  refreshBonuses(s);
   if (p.nextBuff) {
     u.buff = true;
     p.nextBuff = false;
@@ -1207,7 +1537,7 @@ function enter(s: GameState, p: GamePlayer, u: GameUnit) {
       break;
     }
     case 'ogs-018-024':
-      for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, 3);
+      for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, 3, p.userId);
       break;
     case 'rad-001-167':
     case 'rad-023a-167':
@@ -1332,6 +1662,7 @@ function leave(s: GameState, u: GameUnit, zone: 'trash' | 'banished' | 'hand') {
   const fresh = mkUnit(d, owner.userId);
   if (zone === 'banished') (owner.banished ??= []).push(fresh);
   else owner[zone].push(fresh);
+  return fresh;
 }
 function resolveAdvanced(s: GameState, item: ChainItem) {
   const { code, ownerId: id, selected: ids = [], bfIdx } = item;
@@ -1349,7 +1680,7 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
   const might = (u: GameUnit) => effectiveMight(u, false);
   const hit = (units: GameUnit[], amounts: number[]) => {
     const dead = units.filter((u, i) => {
-      applyDamage(s, u, amounts[i]);
+      applyDamage(s, u, amounts[i], false, id);
       return u.damage > 0 && u.damage >= might(u);
     });
     for (const u of dead) {
@@ -1360,7 +1691,7 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
   const relocate = (u: GameUnit, zone: 'hand' | 'base' | 'field') => {
     const loc = locateUnit(s, u.iid);
     if (!loc) return;
-    if (u.attached && zone !== 'hand') return;
+    if (zone !== 'hand' && (u.attached || (u.ownerId !== id && copies(u, 'ven-073-166')))) return;
     if (zone === 'base' && loc.fromBf !== null && blocksHome(s, u, loc.fromBf)) return;
     loc.remove();
     if (zone !== 'hand') moved(s, u, loc.fromBf, zone === 'base' ? null : (bfIdx ?? null));
@@ -1657,7 +1988,12 @@ function resolveAdvanced(s: GameState, item: ChainItem) {
       break;
     case 'mechs':
       team
-        .filter((u) => u.code === 'token-mech' || ['Breakneck Mech', 'Mega-Mech'].includes(u.name))
+        .filter(
+          (u) =>
+            copies(u, 'sfd-073-221') ||
+            u.code === 'token-mech' ||
+            ['Breakneck Mech', 'Mega-Mech'].includes(u.name),
+        )
         .forEach((u) => u.buffT++);
       break;
     case 'army': {
@@ -1954,7 +2290,7 @@ function resolveSpell(
         drawCards(s, userId, 1);
         break;
       case 'fieldDamage':
-        for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, fx.n || 1);
+        for (const x of s.battlefields.flatMap((b) => b.units).filter(isUnit)) hit(s, x, fx.n || 1, userId);
         break;
       case 'dmg': {
         if (!target) break;
@@ -1965,7 +2301,7 @@ function resolveSpell(
           break;
         }
         const n = fx.n ?? 0;
-        applyDamage(s, loc.u, n);
+        applyDamage(s, loc.u, n, false, userId);
         log(s, `${def.name} deals ${n} damage to ${loc.u.name}.`);
         if (loc.u.damage >= effectiveMight(loc.u, loc.ownerId !== userId)) killUnit(s, loc);
         break;
@@ -2145,8 +2481,10 @@ function resolveSpell(
         const field = extras?.bfIdx != null ? s.battlefields[extras.bfIdx] : null;
         if (!field) break;
         const enemies = field.units.filter((u) => u.ownerId !== userId && isUnit(u));
-        for (const u of enemies) applyDamage(s, u, fx.n ?? 0);
-        const lethal = enemies.filter((u) => u.damage >= effectiveMight(u, field.controllerId === u.ownerId));
+        for (const u of enemies) applyDamage(s, u, fx.n ?? 0, false, userId);
+        const lethal = enemies.filter(
+          (u) => u.damage >= effectiveMight(u, field.controllerId === u.ownerId),
+        );
         for (const u of lethal) {
           const loc = locateUnit(s, u.iid);
           if (loc) killUnit(s, loc);
@@ -2183,7 +2521,7 @@ function resolveSpell(
         let rem = (fx.n ?? 0) - share * units.length;
         for (const u of units) {
           const dmg = share + (rem-- > 0 ? 1 : 0);
-          applyDamage(s, u, dmg);
+          applyDamage(s, u, dmg, false, userId);
           log(s, `${def.name} deals ${dmg} damage to ${u.name}.`);
         }
         const dead = units.filter((u) => u.damage >= effectiveMight(u, u.ownerId !== userId));
@@ -2198,7 +2536,7 @@ function resolveSpell(
           for (const u of pl.base.filter(isUnit)) {
             const loc = locateUnit(s, u.iid);
             if (!loc) continue;
-            applyDamage(s, u, fx.n ?? 0);
+            applyDamage(s, u, fx.n ?? 0, false, userId);
             log(s, `${def.name} deals ${fx.n} damage to ${u.name} at ${pl.name}'s base.`);
             if (u.damage >= effectiveMight(u, false)) killUnit(s, loc);
           }
@@ -2300,13 +2638,13 @@ function resolveSpell(
           break;
         }
         const n = source.shieldT;
-        applyDamage(s, loc.u, n);
+        applyDamage(s, loc.u, n, false, userId);
         log(s, `${def.name} deals ${n} damage (from ${source.name}'s Shield) to ${loc.u.name}.`);
         if (loc.u.damage >= effectiveMight(loc.u, loc.ownerId !== userId)) killUnit(s, loc);
         break;
       }
       case 'move': {
-        if (!target) break;
+        if (!target || (target.ownerId !== userId && copies(target, 'ven-073-166'))) break;
         const loc = locateUnit(s, target.iid);
         if (!loc) break;
         const owner = s.players[loc.ownerId];
@@ -2336,7 +2674,7 @@ function resolveSpell(
         break;
       }
       case 'moveHome': {
-        if (!target) break;
+        if (!target || (target.ownerId !== userId && copies(target, 'ven-073-166'))) break;
         const loc = locateUnit(s, target.iid);
         if (!loc || loc.fromBf === null || blocksHome(s, loc.u, loc.fromBf)) break;
         loc.remove();
@@ -2381,7 +2719,9 @@ function resolveSpell(
           }
         }
         if (fx.condSpell) {
-          const anyOpp = Object.keys(s.players).some((id) => id !== userId && (s.spellsPlayed[id] || 0) > 0);
+          const anyOpp = Object.keys(s.players).some(
+            (id) => id !== userId && (s.spellsPlayed[id] || 0) > 0,
+          );
           if (!anyOpp) {
             log(s, `${def.name} fails — no opponent has played a spell this turn.`);
             break;
@@ -2422,6 +2762,36 @@ export function takeChampion(s: GameState, userId: string, code: string): string
   return null;
 }
 
+function gearPlayed(s: GameState, p: GamePlayer, card: GameUnit) {
+  const userId = p.userId,
+    def = cardDef(card.code)!;
+  if (def.name === "Shepherd's Heirloom") {
+    p.xp++;
+    refreshBonuses(s);
+  }
+  if (def.code === 'sfd-192-221')
+    for (const x of board(s)) if (x.ownerId === userId && isUnit(x)) x.exhausted = false;
+  if (isEquipment(card) && def.ability?.includes('[Quick-Draw]'))
+    offer(
+      s,
+      userId,
+      'attach',
+      'Quick-Draw · Attach ' + card.name,
+      board(s)
+        .filter((u) => isUnit(u) && u.ownerId === userId)
+        .map((u) => ({
+          id: u.iid,
+          label:
+            choiceLabel(u).label +
+            ' · ' +
+            (s.battlefields.find((b) => b.units.includes(u))?.name || 'Base'),
+        })),
+      userId,
+      1,
+      undefined,
+      card.iid,
+    );
+}
 export function playCard(
   s: GameState,
   userId: string,
@@ -2471,7 +2841,8 @@ export function playCard(
   const cost = `${energy} Energy${def.power ? ` + ${def.power} ${def.domains.join('/')} Power` : ''}`;
 
   if (def.type === 'Unit') {
-    if (bfIdx !== null && s.battlefields[bfIdx].code === 'sfd-216-221') return 'Units cannot be played here.';
+    if (bfIdx !== null && s.battlefields[bfIdx].code === 'sfd-216-221')
+      return 'Units cannot be played here.';
     if (
       def.code === 'sfd-015-221' &&
       (bfIdx === null || (s as GameState & WithConquered).conquered?.[bfIdx] !== userId)
@@ -2518,7 +2889,8 @@ export function playCard(
       return 'Not enough runes.';
     if (
       rule?.effect === 'mines' &&
-      (amount < 1 || amount > board(s).filter((x) => x.ownerId === userId && x.code === 'token-bomb').length)
+      (amount < 1 ||
+        amount > board(s).filter((x) => x.ownerId === userId && x.code === 'token-bomb').length)
     )
       return 'Choose a valid number of Bombs.';
     if (rule?.effect === 'exchange') {
@@ -2551,7 +2923,8 @@ export function playCard(
       if (def.fx.some((f) => f.gear) ? isUnit(loc.u) : !isUnit(loc.u)) return 'Wrong target type.';
       if (def.fx.some((f) => f.dom && !cardDef(loc.u.code)?.domains.includes(f.dom)))
         return 'Wrong target domain.';
-      if (def.unitScope === 'friendly' && loc.ownerId !== userId) return `${def.name} needs a friendly unit.`;
+      if (def.unitScope === 'friendly' && loc.ownerId !== userId)
+        return `${def.name} needs a friendly unit.`;
       if (def.unitScope === 'enemy' && loc.ownerId === userId) return `${def.name} needs an enemy unit.`;
       if (def.fx.some((f) => f.bf) && loc.fromBf === null)
         return `${def.name} can only target a unit at a battlefield.`;
@@ -2564,9 +2937,16 @@ export function playCard(
       return `${def.name} needs a battlefield — pick one.`;
     const costId = def.addCost ? addCostIid : rule?.effect === 'drawCost' ? selected[0] : null;
     const payer = costId ? locateUnit(s, costId)?.u : null;
-    if ((def.addCost || costId) && (!payer || !isUnit(payer) || payer.ownerId !== userId || payer.exhausted))
+    if (
+      (def.addCost || costId) &&
+      (!payer || !isUnit(payer) || payer.ownerId !== userId || payer.exhausted)
+    )
       return 'Choose a ready friendly unit to exhaust.';
-    const err = autoPay(s, p, def, payer);
+    const chosen = new Set([...selected, ...(target ? [target.iid] : [])]);
+    let tax = 0;
+    for (const x of board(s))
+      if (x.ownerId !== userId && chosen.has(x.iid)) tax += copies(x, 'sfd-102-221');
+    const err = autoPay(s, p, { ...def, extraPower: tax }, payer);
     if (err) return err;
     if (payer) payer.exhausted = true;
     if (rule?.effect === 'exchange') killUnit(s, locateUnit(s, selected[0])!);
@@ -2621,29 +3001,17 @@ export function playCard(
       p.base.push(card);
       log(s, `${p.name} plays ${def.name} to their base (cost ${cost}).`);
     }
-    if (def.name === "Shepherd's Heirloom") p.xp++;
-    if (isEquipment(card) && def.ability?.includes('[Quick-Draw]'))
-      offer(
-        s,
-        userId,
-        'attach',
-        'Attach equipment',
-        board(s)
-          .filter((u) => isUnit(u) && u.ownerId === userId)
-          .map((u, i) => ({
-            id: u.iid,
-            label: (i+1) + '. ' + choiceLabel(u).label + ' · ' +
-              (s.battlefields.find(b=>b.units.includes(u))?.name || 'Base'),
-          })),
-        userId,
-        1,
-        undefined,
-        card.iid,
-      );
+    gearPlayed(s, p, card);
     for (const x of board(s)) if (x.ownerId === userId && x.code === 'ogn-091-298') x.exhausted = false;
     if (isEquipment(card) && !def.ability?.includes('[Quick-Draw]'))
-      log(s, 'Select Equip at base to attach '+def.name+' to a friendly unit.');
-    if (!isEquipment(card) && !def.fx?.length && !def.kw.deploy && !powerGear.has(def.code) && def.code !== 'ogn-098-298')
+      log(s, 'Select Equip at base to attach ' + def.name + ' to a friendly unit.');
+    if (
+      !isEquipment(card) &&
+      !def.fx?.length &&
+      !def.kw.deploy &&
+      !powerGear.has(def.code) &&
+      def.code !== 'ogn-098-298'
+    )
       log(s, def.name + ' has manual gear abilities.');
     return null;
   }
@@ -2651,7 +3019,8 @@ export function playCard(
   return `${def.name} is a ${def.type} — not playable yet.`;
 }
 
-const otherPlayer = (s: GameState, id: string): string => Object.keys(s.players).find((x) => x !== id) || id;
+const otherPlayer = (s: GameState, id: string): string =>
+  Object.keys(s.players).find((x) => x !== id) || id;
 
 /** Priority pass: everyone passing in a row resolves the newest Chain item (LIFO);
  *  in a showdown with no Chain, passing moves Focus to the other player. */
@@ -2672,10 +3041,20 @@ export function passPriority(s: GameState, userId: string): string | null {
     if (item.equipIid) {
       const gear = locateUnit(s, item.equipIid)?.u;
       const unit = locateUnit(s, item.targetIid!)?.u;
-      if (gear && !gear.attached && gear.ownerId === item.ownerId && unit && unit.ownerId === item.ownerId && isUnit(unit))
-        attachGear(s, gear, unit);
-      else log(s, 'Equip no longer has a legal source or target.');
-      afterSpell(s, userId);
+      if (item.trigger === 'Zero Drive') replayDrive(s, owner, item.equipIid);
+      else if (
+        gear &&
+        gear.ownerId === item.ownerId &&
+        unit &&
+        unit.ownerId === item.ownerId &&
+        isUnit(unit) &&
+        (item.trigger === 'Weaponmaster' || !gear.attached)
+      ) {
+        if (item.trigger === 'Weaponmaster') resolveWeapon(s, owner, gear, unit);
+        else attachGear(s, gear, unit);
+      } else log(s, 'Equip no longer has a legal source or target.');
+      if (s.decisions?.length) s.pendingPass = userId;
+      else afterSpell(s, userId);
       return null;
     }
     let target: GameUnit | undefined;
@@ -2762,6 +3141,29 @@ function advanceFocus(s: GameState): void {
 
 function openShowdown(s: GameState, bfIdx: number, starterId: string): void {
   const bf = s.battlefields[bfIdx];
+  for (const u of [...bf.units]) {
+    if (!isUnit(u) || !bf.units.includes(u)) continue;
+    const enemies = () => bf.units.filter((x) => isUnit(x) && x.ownerId !== u.ownerId);
+    for (let n = copies(u, 'sfd-190-221'); n > 0; n--) for (const e of enemies()) hit(s, e, 2, u.ownerId);
+    for (let n = copies(u, 'sfd-016-221'); n > 0; n--)
+      offer(
+        s,
+        u.ownerId,
+        'bow',
+        'Recurve Bow · Deal 2 to an enemy here',
+        enemies().map(choiceLabel),
+        u.iid,
+      );
+    if (u.ownerId === starterId && ['ven-041-166', 'ven-171-166'].includes(u.code) && u.equipment?.length)
+      offer(
+        s,
+        u.ownerId,
+        'riven',
+        'Riven · Deal ' + 2 * u.equipment.length + ' to an enemy here',
+        enemies().map(choiceLabel),
+        u.iid,
+      );
+  }
   for (const u of playerUnitsAt(s, bfIdx, starterId)) {
     const enemies = bf.units.filter((x) => isUnit(x) && x.ownerId !== starterId);
     if (['ogn-238-298', 'ogn-238a-298', 'ven-184-166', 'ogn-130-298'].includes(u.code)) {
@@ -2775,7 +3177,7 @@ function openShowdown(s: GameState, bfIdx: number, starterId: string): void {
         starterId,
       );
     }
-    if (u.code === 'ogn-148-298') for (const enemy of enemies) hit(s, enemy, 3);
+    if (u.code === 'ogn-148-298') for (const enemy of enemies) hit(s, enemy, 3, u.ownerId);
     if (u.code === 'ven-020-166')
       offer(
         s,
@@ -2863,6 +3265,9 @@ function moved(s: GameState, u: GameUnit, from: number | null, to: number | null
   followGear(s, u, to);
   if (from === to) return;
   const p = s.players[u.ownerId];
+  if (to !== null) u.buffT += 2 * copies(u, 'ven-011-166');
+  recruits(s, p, copies(u, 'sfd-153-221'), to === null ? p.base : s.battlefields[to].units);
+  refreshBonuses(s);
   if (from !== null && s.battlefields[from].code === 'ogn-277-298') u.buffT++;
   if (u.code === 'sfd-048-221') drawCards(s, p.userId, 1);
   if (u.code === 'sfd-130-221') p.base.push(token(p, 'gold', 'Gold'));
@@ -2894,10 +3299,16 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
     from !== 'base' &&
     bfIdx !== null &&
     s.battlefields[bfIdx].code !== 'unl-t01' &&
-    !canCross(unit, cardDef(unit.code)?.ability || '', s.battlefields[from].code)
+    !canCross(
+      unit,
+      cardDef(unit.code)?.ability || '',
+      s.battlefields[from].code,
+      s.battlefields[from].units,
+    )
   )
     return 'Moving between battlefields requires Ganking.';
-  if (from !== 'base' && bfIdx === null && blocksHome(s, unit, from)) return 'This unit cannot move to base.';
+  if (from !== 'base' && bfIdx === null && blocksHome(s, unit, from))
+    return 'This unit cannot move to base.';
   if (unit.exhausted)
     return `${unit.name} is exhausted — a unit's move costs an exhaust, so it moves once per turn.`;
   if (unit.cantMove) return `${unit.name} can't move this turn.`;
@@ -2917,7 +3328,9 @@ export function moveUnit(s: GameState, userId: string, iid: string, bfIdx: numbe
   if (from === 'base') {
     p.base.splice(p.base.indexOf(unit), 1);
   } else {
-    s.battlefields[from as number].units = s.battlefields[from as number].units.filter((u) => u.iid !== iid);
+    s.battlefields[from as number].units = s.battlefields[from as number].units.filter(
+      (u) => u.iid !== iid,
+    );
     updateControl(s, from as number);
   }
   const enemyThere = bf.units.some((u) => isUnit(u) && u.ownerId !== userId);
@@ -2935,8 +3348,11 @@ function takeControl(s: GameState, userId: string, bfIdx: number): void {
   if (bf.controllerId === userId) return;
   bf.controllerId = userId;
   const p = s.players[userId];
-  if (p.legendCode === 'ogs-023-024' && playerUnitsAt(s, bfIdx, userId).length >= 4) drawCards(s, userId, 2);
+  if (p.legendCode === 'ogs-023-024' && playerUnitsAt(s, bfIdx, userId).length >= 4)
+    drawCards(s, userId, 2);
   for (const u of playerUnitsAt(s, bfIdx, userId)) {
+    u.conqueredTurn = s.turn;
+    scoreGear(s, p, u, false);
     if (['unl-222-219', 'sfd-069-221'].includes(u.code)) p.base.push(token(p, 'gold', 'Gold'));
     if (u.code === 'unl-027-219')
       offer(
@@ -3012,13 +3428,10 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
   );
 
   // Assign damage: attacker first, lethal-first; Tank units must be assigned first.
-  const assign = (dmg: number, targets: GameUnit[], defending: boolean): void => {
+  const assign = (dmg: number, targets: GameUnit[], defending: boolean): number => {
     const order = (defending ? atk : def).some((x) => x.code === 'ven-004-166')
       ? targets
-      : [
-          ...targets.filter((u) => cardDef(u.code)?.kw.tank || u.tankT),
-          ...targets.filter((u) => !(cardDef(u.code)?.kw.tank || u.tankT)),
-        ];
+      : [...targets.filter((u) => isTank(u, cardDef)), ...targets.filter((u) => !isTank(u, cardDef))];
     let left = dmg;
     for (const t of order) {
       if (left <= 0) break;
@@ -3027,8 +3440,9 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
       applyDamage(s, t, give, true);
       left -= give;
     }
+    return left;
   };
-  assign(atkMight, def, true); // attacker splits among defenders
+  const excess = assign(atkMight, def, true); // attacker splits among defenders
   assign(defMight, atk, false); // defender splits among attackers
   log(s, `Damage dealt simultaneously.`);
 
@@ -3057,6 +3471,9 @@ export function resolveCombat(s: GameState, bfIdx: number, attackerId: string): 
   if (victor && ['sfd-185-221', 'sfd-242-221'].includes(s.players[victor].legendCode || ''))
     drawCards(s, victor, 1);
   if (atkLeft.length && !defLeft.length && bf.controllerId !== attackerId) {
+    if (excess >= 3)
+      for (const u of atkLeft)
+        if (copies(u, 'unl-188-219')) drawCards(s, attackerId, copies(u, 'unl-188-219'));
     takeControl(s, attackerId, bfIdx);
   } else if (!atkLeft.length && !defLeft.length) {
     bf.controllerId = null;
@@ -3077,6 +3494,7 @@ function finish(s: GameState, p: GamePlayer, message: string) {
   log(s, message);
 }
 export function checkWin(s: GameState): void {
+  refreshBonuses(s);
   if (s.status !== 'playing') return;
   for (const p of Object.values(s.players)) {
     if (p.score >= VICTORY_SCORE) {

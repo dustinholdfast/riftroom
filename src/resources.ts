@@ -1,5 +1,12 @@
 // Pure payment planning shared by the hand hints and authoritative game engine.
-type Price = { code: string; energy: number | null; power: number | null; domains: string[]; type: string };
+type Price = {
+  extraPower?: number;
+  code: string;
+  energy: number | null;
+  power: number | null;
+  domains: string[];
+  type: string;
+};
 type Source = { code: string; exhausted: boolean; ownerId: string };
 type Rune = { domain: string; exhausted: boolean };
 type Wallet<R> = {
@@ -67,12 +74,13 @@ export function planPayment<U extends Source, R extends Rune>(
   if (deficit) return { error: 'Need ' + deficit + ' energy' };
   const recycle: R[] = [];
   const gold: U[] = [];
-  for (let i = 0; i < powerNeeded; i++) {
+  for (let i = 0; i < powerNeeded + (def.extraPower || 0); i++) {
+    const anyDomain = i >= powerNeeded;
     const gear = sources.find(
       (x) =>
         powerGear.has(x.code) &&
         !taps.includes(x) &&
-        cardDef(x.code)?.domains.some((d) => payDomains.includes(d)),
+        (anyDomain || cardDef(x.code)?.domains.some((d) => payDomains.includes(d))),
     );
     if (gear) {
       taps.push(gear);
@@ -85,12 +93,19 @@ export function planPayment<U extends Source, R extends Rune>(
       gold.push(coin);
       continue;
     }
-    const r = p.runesBoard.find((x) => payDomains.includes(x.domain) && !recycle.includes(x));
+    const r = p.runesBoard.find(
+      (x) => (anyDomain || payDomains.includes(x.domain)) && !recycle.includes(x),
+    );
     if (!r)
       return {
         error: 'Need power',
-        detail:
-          'Need ' + powerNeeded + ' ' + payDomains.join('/') + ' Power — insufficient matching resources.',
+        detail: anyDomain
+          ? 'Need extra Power for Deflect.'
+          : 'Need ' +
+            powerNeeded +
+            ' ' +
+            payDomains.join('/') +
+            ' Power — insufficient matching resources.',
       };
     recycle.push(r);
   }

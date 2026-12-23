@@ -4,14 +4,14 @@ The preview classifies **268 of 1,407 printings (19.0%)** as automated, up from 
 
 | Type | Automated | Partial | Manual | Unsupported |
 | --- | ---: | ---: | ---: | ---: |
-| Unit | 106 | 122 | 514 | 0 |
+| Unit | 106 | 140 | 496 | 0 |
 | Spell | 81 | 190 | 0 | 0 |
-| Legend | 25 | 21 | 99 | 0 |
+| Legend | 25 | 23 | 97 | 0 |
 | Gear | 14 | 56 | 70 | 0 |
 | Battlefield | 12 | 5 | 60 | 0 |
 | Rune | 30 | 0 | 0 | 0 |
 | Token | 0 | 0 | 0 | 2 |
-| **Preview** | **268** | **394** | **743** | **2** |
+| **Preview** | **268** | **414** | **723** | **2** |
 | Previous release | 163 | 367 | 875 | 2 |
 
 ## What changed
@@ -47,4 +47,6 @@ The counts describe engine coverage. Comprehensive official rules validation rem
 
 ### Equipment
 
-All 43 Gear printings with Equip are classified as Partial. Tests cover paying Equip, attachment, printed Might, movement and leaving play. The Equip action uses the chain and targets a controlled unit in either base or battlefield. Attached Equipment cannot activate its own Equip again while its printed rules text is inactive. Card-specific granted abilities, special timing and Weaponmaster remain separate work. See Core Rules 435–436, 718–719 and 818–819.
+All 43 Gear printings with Equip are classified as Partial. Tests cover paying Equip, attachment, printed Might, movement and leaving play. The Equip action uses the chain and targets a controlled unit in either base or battlefield. Attached Equipment cannot activate its own Equip again while its printed rules text is inactive. Quick-Draw and Weaponmaster give both players priority before attachment. Weaponmaster supports all 18 unit printings and the two Sand Soldier legend printings. It can transfer attached Gear. Under 821.1.c.3 the discount removes an explicit [A]. Domain costs [C], Energy and nonstandard costs still apply.
+
+The preview automates common Equipment effects in combat, movement, scoring and removal. Review individual notes in the catalog. Copy effects, face-down play, ability Deflect costs and some interactions with other cards still need manual handling. Last Rites and The Zero Drive play units at base. The simulator resolves many simultaneous triggers in board order. See Core Rules 716, 725, 818, 819 and 821.

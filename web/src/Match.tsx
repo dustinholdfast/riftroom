@@ -140,9 +140,16 @@ export function availability(game: GameState, p: Player, u: Piece, defs: Defs) {
     return 'Need ready unit';
   if (d.needUnit && !board.some((x) => canTarget(d, x, p.userId, defs, fields.includes(x))))
     return 'No target';
+  if (
+    game.chain.at(-1)?.equipIid &&
+    (d.fx?.some((f) => f.k === 'counter') ||
+      ['cheapCounter', 'stealSpell'].includes(rules[u.code]?.effect || ''))
+  )
+    return 'No spell';
   const top = defs[game.chain.at(-1)?.code || ''];
   if (top && d.fx?.some((f) => f.k === 'counter')) {
-    if (d.code === 'ogn-045-298' && ((top.energy || 0) > 4 || (top.power || 0) > 1)) return 'Over cost limit';
+    if (d.code === 'ogn-045-298' && ((top.energy || 0) > 4 || (top.power || 0) > 1))
+      return 'Over cost limit';
     if (d.code === 'rad-041-167' && (top.power || 0) < 2) return 'Needs 2+ power spell';
   }
   if (rules[u.code]?.effect === 'combatBlast' && !game.showdown) return 'Needs combat';
@@ -336,7 +343,9 @@ export function useTableFeedback(game: GameState, userId: string, still: boolean
       if (p.userId === userId) continue;
       const before = old.players[p.userId];
       if (!before) continue;
-      const prior = new Set([...before.base, ...old.battlefields.flatMap((b) => b.units)].map((u) => u.iid));
+      const prior = new Set(
+        [...before.base, ...old.battlefields.flatMap((b) => b.units)].map((u) => u.iid),
+      );
       const played = [...p.base, ...game.battlefields.flatMap((b) => b.units)].find(
         (u) => u.ownerId === p.userId && !prior.has(u.iid),
       );

@@ -38,8 +38,18 @@ for (const def of equipment) {
   const before = g.effectiveMight(u, false);
   attach(t, cost);
   assert(f.units.includes(c) && !p.base.includes(c));
-  assert.equal(g.effectiveMight(u, false), before + (def.might || 0), def.name);
-  assert.equal(g.combat(f.units, 'a', g.cardDef).atkMight, before + (def.might || 0));
+  assert.equal(
+    g.effectiveMight(u, false),
+    before + (def.might || 0) + (def.name === 'Brutalizer' ? 2 : 0),
+    def.name,
+  );
+  assert.equal(
+    g.combat(f.units, 'a', g.cardDef).atkMight,
+    (def.name === 'Serrated Dirk' ? 2 : 0) +
+      before +
+      (def.might || 0) +
+      (def.name === 'Brutalizer' ? 2 : 0),
+  );
   assert(g.equip(s, 'a', c.iid, u.iid));
   if (def.name === "Shepherd's Heirloom") assert.equal(p.xp, 0);
   if (def.name === 'Last Rites') assert.equal(p.trash.length, 0);
@@ -107,6 +117,8 @@ for (const name of [
   play();
   const q = s.decisions[0];
   assert.equal(g.decide(s, 'a', q.key, [u.iid]), null);
+  assert(!c.attached);
+  resolve(s);
   assert.equal(u.equipmentMight, 1);
   assert(f.units.includes(c) && !p.base.includes(c));
 }

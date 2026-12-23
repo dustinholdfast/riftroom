@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "audit:cards": "node tests/catalog.mjs coverage.csv",
-    "test": "tsc --noEmit && node tests/catalog.mjs && node tests/outcomes.mjs && node tests/effects.mjs && node tests/table.mjs && node tests/practice.mjs && node tests/equipment.mjs && node tests/starfoil.mjs && node tests/deck-setup.mjs && node tests/deck-roles.mjs && node tests/gameplay.mjs && node tests/reliability.mjs && node tests/social.mjs",
+    "test": "tsc --noEmit && node tests/catalog.mjs && node tests/outcomes.mjs && node tests/effects.mjs && node tests/table.mjs && node tests/practice.mjs && node tests/equipment.mjs && node tests/abilities.mjs && node tests/starfoil.mjs && node tests/deck-setup.mjs && node tests/deck-roles.mjs && node tests/gameplay.mjs && node tests/reliability.mjs && node tests/social.mjs",
     "preview:isolated": "vite build --mode sandbox && node tests/preview.mjs",
     "dev:web": "vite",
     "build:web": "vite build",

@@ -9,7 +9,7 @@ export interface CardInstance {
   imageUrl?: string;
   faceDown?: boolean;
 }
-import { equip, decide, buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
+import { activateDrive, equip, decide, buildGame, setLegend, takeMulligan, takeChampion, readyUp, playCard, moveUnit, endTurn, passPriority, legendAbility, type GameState } from './game';
 import { BOT_ID, BOT_NAME, botDeckCards, botStep, type BotLevel } from './bot';
 import { cardDef } from './game';
 
@@ -392,7 +392,7 @@ export class RoomDO implements DurableObject {
         this.broadcastGame();
         return;
       }
-      if(!['chat_send','ping','game_champion','game_mulligan','game_ready','game_play','game_equip','game_move','game_pass','game_end_turn','game_decide','game_legend_ability'].includes(msg.type)
+      if(!['chat_send','ping','game_champion','game_mulligan','game_ready','game_play','game_equip','game_drive','game_move','game_pass','game_end_turn','game_decide','game_legend_ability'].includes(msg.type)
         || this.game?.status==='gameover')return;
       if(msg.type==='game_ready'&&!this.game?.players[userId].championZone.length)
         return this.replyErr(ws,'Select a champion first.');
@@ -463,7 +463,7 @@ export class RoomDO implements DurableObject {
     if (this.undo?.requested && isMove) return this.replyErr(ws,'Resolve the undo request first.');
     const humans = Object.values(s.players);
     const canUndo = !s.mode && isMove && humans.length===2 && humans.every(p=>!p.isBot && this.isOnline(p.id))
-      && (freeform.includes(msg.type) || (this.game?.status==='playing' && ['game_play','game_equip','game_move','game_legend_ability','game_pass','game_end_turn'].includes(msg.type)));
+      && (freeform.includes(msg.type) || (this.game?.status==='playing' && ['game_play','game_equip','game_drive','game_move','game_legend_ability','game_pass','game_end_turn'].includes(msg.type)));
     const before: RestorePoint | undefined = canUndo ? {
       id:crypto.randomUUID(),actor:userId,action:msg.type.replace(/^game_/,'').replaceAll('_',' '),
       requested:false,game:structuredClone(this.game),players:this.game?undefined:structuredClone(s.players),
@@ -631,6 +631,12 @@ export class RoomDO implements DurableObject {
       case 'game_decide': {
         const err=this.game&&decide(this.game,userId,String(msg.key),Array.isArray(msg.ids)?msg.ids.slice(0,3).map(String):[]);
         this.replyErr(ws,err);if(!err)this.commitGame();break;
+      }
+      case 'game_drive': {
+        const err = this.game && activateDrive(this.game, userId, String(msg.iid));
+        this.replyErr(ws,err);
+        if(!err)this.commitGame();
+        break;
       }
       case 'game_equip': {
         const err = this.game && equip(this.game, userId, String(msg.iid), String(msg.targetIid),

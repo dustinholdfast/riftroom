@@ -18,7 +18,8 @@ const bundle = await build({
           const make=(code,iid)=>({code,iid,name:iid,ownerId:id,damage:0,buffT:0,exhausted:false});
           Object.assign(this.game,{status:'playing',phase:'main',activePlayer:id});
           this.game.players[id].base.push(make('sfd-022-221','sword'));
-          this.game.players[id].runesBoard=[{iid:'r',code:'ogn-007-298',name:'Fury',domain:'Fury',exhausted:false}];
+          this.game.players[id].hand.push(make('sfd-099-221','veteran'));
+          this.game.players[id].runesBoard=Array.from({length:4},(_,i)=>({iid:'r'+i,code:'ogn-007-298',name:'Fury',domain:'Fury',exhausted:false}));
           this.game.battlefields[0].units.push(make('ogn-052-298','wearer'));
           this.broadcastGame();await this.save();return;
         }
@@ -267,6 +268,28 @@ try {
     assert.equal(units.find(x=>x.iid==='sword').attached,'wearer');
   }
   console.log('PASS: Equipment ownership, priority, battlefield attachment on both clients');
+  async function action(client,msg){
+    client.ws.send(JSON.stringify(msg));
+    await wait(140);
+  }
+  await action(a,{type:'game_play',iid:'veteran'});
+  const transfer=current(a).decisions[0];
+  assert.equal(transfer.action,'weapon');
+  assert.deepEqual(current(b).decisions[0].options,[]);
+  await action(a,{type:'game_decide',key:transfer.key,ids:['sword']});
+  assert.equal(current(b).chain[0].trigger,'Weaponmaster');
+  for(const seat of [a,b])await action(seat,{type:'game_pass'});
+  const payment=current(a).decisions[0];
+  assert.equal(payment.action,'weaponCost');
+  await action(a,{type:'game_decide',key:payment.key,ids:['pay']});
+  for(const seat of [a,b]){
+    const after=current(seat);
+    assert.equal(after.battlefields[0].units.find(x=>x.iid==='wearer').equipmentMight,0);
+    const base=after.players[transfer.who].base;
+    assert.equal(base.find(x=>x.iid==='sword').attached,'veteran');
+    assert.equal(base.find(x=>x.iid==='veteran').equipmentMight,2);
+  }
+  console.log('PASS: two-seat Weaponmaster transfer and private payment');
   a.ws.send('fixture:choice');
   await wait(160);
   const latestChoice=client=>client.messages.filter(m=>m.type==='game').at(-1).game.decisions;

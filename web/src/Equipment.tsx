@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { equipPrice } from '../../src/equipment';
+import { equipPrice, gearText, additionalMight } from '../../src/equipment';
 import { planPayment } from '../../src/resources';
 import { isFighter, might } from '../../src/combat';
 import type { GameState, Defs } from './room';
@@ -85,14 +85,31 @@ export function useEquipment(u: Piece) {
         : {};
   const action =
     source && !pick ? (
-      <button
-        className="equip-action"
-        disabled={!units.length}
-        onClick={start}
-        title={units.length ? source.label : 'Play a unit first'}
-      >
-        Equip
-      </button>
+      <>
+        <button
+          className="equip-action"
+          disabled={!units.length}
+          onClick={start}
+          title={units.length ? source.label : 'Play a unit first'}
+        >
+          Equip
+        </button>
+        {u.code === 'sfd-090-221' && (
+          <button
+            className="equip-action"
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Pay 3 Energy and 1 Mind Power and banish The Zero Drive to replay the units it banished at base?',
+                )
+              )
+                ctx.send({ type: 'game_drive', iid: u.iid });
+            }}
+          >
+            Replay units
+          </button>
+        )}
+      </>
     ) : null;
   const gear = ctx.board.filter((g) => g.attached === u.iid);
   const stack = gear.length ? (
@@ -108,7 +125,9 @@ export function useEquipment(u: Piece) {
             data-inspect={aim ? undefined : true}
             data-aim={aim || undefined}
             onClick={aim ? () => ctx.select(g) : undefined}
-            title={g.name + ' · +' + bonus + ' Might'}
+            title={[g.name + ' · +' + bonus + ' printed Might', gearText[g.code]]
+              .filter(Boolean)
+              .join(' · ')}
           >
             <span>{g.name}</span>
             <b>+{bonus}</b>
@@ -132,6 +151,12 @@ function Payment({ gear, host }: { gear: Piece; host: Piece }) {
   const p = game.players[userId],
     def = defs[gear.code];
   const current = might(host, false, (k) => defs[k]);
+  const pair = game.battlefields.some(
+    (b) =>
+      b.units.includes(host) &&
+      b.units.filter((u) => units.includes(u) && !selected.includes(u.iid)).length === 2,
+  );
+  const bonus = (def.might || 0) + additionalMight(gear.code, true, p.xp || 0, pair);
   const price = equipPrice(def, current, !!selected.length)!;
   const { extra, energy, power, domains, alternative } = price;
   const plan = planPayment(
@@ -161,9 +186,10 @@ function Payment({ gear, host }: { gear: Piece; host: Piece }) {
       </p>
       <p>
         <b>
-          {current} → {current + (def.might || 0)} Might
+          {current} → {current + bonus} Might
         </b>
       </p>
+      {gearText[gear.code] && <p>{gearText[gear.code]}</p>}
       {(alternative || extra === 'kill') && (
         <label className="fld">
           {alternative ? 'Payment' : 'Sacrifice'}

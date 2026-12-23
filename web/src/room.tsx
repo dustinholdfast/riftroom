@@ -26,7 +26,7 @@ const ZONES: ZoneName[] = ['deck', 'hand', 'battlefield', 'trash', 'resources', 
 const ZONE_LABELS: Record<ZoneName, string> = { deck: 'Deck', hand: 'Hand', battlefield: 'Battlefield', trash: 'Trash', resources: 'Resources', legend: 'Legend' };
 
 // ---- Game state (rules engine mirror of src/worker/game.ts) ----
-interface GameUnit { attached?:string;equipmentMight?:number; ganking?:boolean;temporary?:boolean; buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
+interface GameUnit { attached?:string;equipmentMight?:number;equipment?:string[]; ganking?:boolean;temporary?:boolean; buff?:boolean;bonus?:number;tokenMight?:number;empowered?:boolean; iid: string; code: string; name: string; imageUrl?: string; ownerId: string; damage: number; exhausted: boolean; stunned: boolean; buffT: number; shieldT: number; mightSetT?: number; preventT?: number; tankT: boolean; assaultT: number; cantMove: boolean }
 interface RuneOnBoard { iid: string; code: string; name: string; domain: string; exhausted: boolean }
 interface GamePlayer { preferredChampion?:string; played?:number; userId: string; name: string; legendCode: string | null; legendName: string | null; legendExhausted: boolean; base: GameUnit[]; mainDeck: GameUnit[]; hand: GameUnit[]; trash: GameUnit[]; banished?:GameUnit[]; championZone: GameUnit[]; runeDeck: { code: string; name: string; domain: string }[]; runesBoard: RuneOnBoard[]; score: number; xp: number; ready: boolean; mulliganTaken: boolean; firstTurnDone: boolean }
 interface Battlefield { code: string; name: string; imageUrl?: string; controllerId: string | null; units: GameUnit[] }
@@ -810,7 +810,7 @@ function Battlefield({ players,showdown,choose,idx, bf, userId, send, isMyTurn, 
             {u.ownerId === userId && isMyTurn && !u.exhausted && !u.cantMove && isFighter(u,lookup) && !isTargetable?.(u) && (
               <div className="tilebtns">
                 {bf.code!=='ogn-295-298' && u.code!=='unl-111-219' && <button onClick={() => send({ type: 'game_move', iid: u.iid, bfIdx: null })}>→ Home</button>}
-                {canCross(u,defs[u.code]?.ability||'',bf.code) && <button onClick={()=>send({type:'game_move',iid:u.iid,bfIdx:1-idx})}>→ BF{2-idx}</button>}
+                {canCross(u,defs[u.code]?.ability||'',bf.code,bf.units) && <button onClick={()=>send({type:'game_move',iid:u.iid,bfIdx:1-idx})}>→ BF{2-idx}</button>}
               </div>
             )}
           </div>

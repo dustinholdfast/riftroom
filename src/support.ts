@@ -1,3 +1,4 @@
+import {gearText} from './equipment';
 import { effectChecks, remaining } from './effectChecks';
 import { reviewed } from './review';
 import { rules } from './advanced';
@@ -65,6 +66,7 @@ type Entry = {
 };
 export function support(c: Entry) {
   if (!c?.type) return 'Unsupported';
+  if(c.ability?.includes('[Weaponmaster]'))return 'Partial';
   if (c.type === 'Gear' && /\bEquip\b/.test(c.ability || '')) return 'Partial';
   if (effectChecks[c.code]) return remaining[c.code] ? 'Partial' : 'Automated';
   if (reviewed[c.code]) return reviewed[c.code].result;
@@ -106,7 +108,8 @@ const notes: Record<string, string> = {
 };
 export function supportNote(c: Entry) {
   if (c.type === 'Gear' && /\bEquip\b/.test(c.ability || ''))
-    return 'Equip costs, attachment and printed Might are automated. Additional card text may need manual play.';
+    return 'Equip and printed Might are automated. '+(gearText[c.code]||'Check other printed text manually.');
+  if(c.ability?.includes('[Weaponmaster]'))return 'Weaponmaster can transfer friendly Equipment on play. Other abilities may require manual play.';
   if (effectChecks[c.code]) return remaining[c.code] || 'Core effect checked in an outcome test.';
   const check = reviewed[c.code];
   if (check) return check.evidence + '. ' + (check.gap || 'Core effect checked in a focused scenario.');
